@@ -175,11 +175,11 @@ public class PanelItemServiceImpl extends AuditableBaseObjectServiceImpl<PanelIt
         if (!oclManaged) {
             fieldProvenanceService.markUserOwned(FieldProvenanceService.ENTITY_PANEL, panel.getId(),
                     List.of(FieldProvenanceService.FIELD_PANEL_ITEMS));
-        }
 
-        // Publish event so integrations (e.g. Odoo) can react to panel membership
-        // changes
-        eventPublisher.publishEvent(new PanelCreatedOrUpdatedEvent(this, panel));
+            // Publish event so integrations (e.g. Odoo) can react to panel membership
+            // changes
+            eventPublisher.publishEvent(new PanelCreatedOrUpdatedEvent(this, panel));
+        }
     }
 
     @Override

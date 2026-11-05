@@ -477,7 +477,7 @@ public class OclToOpenElisMapper {
                     Panel newPanel = createPanel(englishName, description, systemUserId, loinc, externalId);
                     panelCreateService.insert(localization, newPanel, workplanModule, resultModule, validationModule,
                             workplanResultModule, resultResultModule, validationValidationModule, typeOfSample.getId(),
-                            systemUserId);
+                            systemUserId, true);
                     log.info("OCL panel upsert: created new panel '" + englishName + "'.");
                 }
 

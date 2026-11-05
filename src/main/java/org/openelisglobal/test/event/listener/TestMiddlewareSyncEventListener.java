@@ -5,10 +5,11 @@ import org.openelisglobal.test.event.TestCreatedEvent;
 import org.openelisglobal.test.service.middleware.TestMiddlewareSyncService;
 import org.openelisglobal.test.valueholder.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
 public class TestMiddlewareSyncEventListener {
@@ -17,7 +18,7 @@ public class TestMiddlewareSyncEventListener {
     private TestMiddlewareSyncService testMiddlewareSyncService;
 
     @Async
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     @Order(3)
     public void handleTestCreatedEvent(TestCreatedEvent event) {
         try {

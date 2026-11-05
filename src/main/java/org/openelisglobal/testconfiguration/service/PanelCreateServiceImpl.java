@@ -38,12 +38,23 @@ public class PanelCreateServiceImpl implements PanelCreateService {
     public void insert(Localization localization, Panel panel, SystemModule workplanModule, SystemModule resultModule,
             SystemModule validationModule, RoleModule workplanResultModule, RoleModule resultResultModule,
             RoleModule validationValidationModule, String sampleTypeId, String systemUserId) {
+        insert(localization, panel, workplanModule, resultModule, validationModule, workplanResultModule,
+                resultResultModule, validationValidationModule, sampleTypeId, systemUserId, false);
+    }
+
+    @Override
+    @Transactional
+    public void insert(Localization localization, Panel panel, SystemModule workplanModule, SystemModule resultModule,
+            SystemModule validationModule, RoleModule workplanResultModule, RoleModule resultResultModule,
+            RoleModule validationValidationModule, String sampleTypeId, String systemUserId, boolean oclManaged) {
         localizationService.insert(localization);
         panel.setLocalization(localization);
         panelService.insert(panel);
 
         // Publish event so integrations (e.g. Odoo) can react to new panels
-        eventPublisher.publishEvent(new PanelCreatedOrUpdatedEvent(this, panel));
+        if (!oclManaged) {
+            eventPublisher.publishEvent(new PanelCreatedOrUpdatedEvent(this, panel));
+        }
 
         TypeOfSamplePanel typeOfSamplePanel = createTypeOfSamplePanel(sampleTypeId, panel, systemUserId);
         typeOfSamplePanelService.insert(typeOfSamplePanel);

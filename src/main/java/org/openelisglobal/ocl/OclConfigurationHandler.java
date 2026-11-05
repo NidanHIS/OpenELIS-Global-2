@@ -284,7 +284,7 @@ public class OclConfigurationHandler implements DomainConfigurationHandler, OclI
         Localization nameLocalization = testAddControllerUtills.createNameLocalization(testAddParams);
         Localization reportingNameLocalization = testAddControllerUtills.createReportingNameLocalization(testAddParams);
         try {
-            testAddService.addTests(testSets, nameLocalization, reportingNameLocalization, "1");
+            testAddService.addTests(testSets, nameLocalization, reportingNameLocalization, "1", true);
         } catch (HibernateException e) {
             LogEvent.logError("OCL import: failed to add test set from OCL concept", e);
             throw e;

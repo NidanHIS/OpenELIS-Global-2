@@ -53,6 +53,13 @@ public class TestAddServiceImpl implements TestAddService {
     @Transactional
     public void addTests(List<TestSet> testSets, Localization nameLocalization, Localization reportingNameLocalization,
             String currentUserId) {
+        addTests(testSets, nameLocalization, reportingNameLocalization, currentUserId, false);
+    }
+
+    @Override
+    @Transactional
+    public void addTests(List<TestSet> testSets, Localization nameLocalization, Localization reportingNameLocalization,
+            String currentUserId, boolean oclManaged) {
         nameLocalization.setSysUserId(currentUserId);
         localizationService.insert(nameLocalization);
         reportingNameLocalization.setSysUserId(currentUserId);
@@ -118,7 +125,9 @@ public class TestAddServiceImpl implements TestAddService {
 
             // Publish event AFTER all related data is inserted (including result_limits)
             // This ensures integrations (Odoo, FHIR) can access complete test data
-            eventPublisher.publishEvent(new TestCreatedEvent(this, set.test));
+            if (!oclManaged) {
+                eventPublisher.publishEvent(new TestCreatedEvent(this, set.test));
+            }
         }
     }
 
