@@ -804,6 +804,13 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     @Transactional(readOnly = true)
     public AnalysisService.PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize,
             String search) {
+        return getPagedSampleIdsForStatuses(statusIds, page, pageSize, search, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AnalysisService.PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize,
+            String search, Timestamp dateFrom, Timestamp dateTo) {
         // Defensive bounds — same pattern as IncomingOrderServiceImpl.getOrdersPage
         if (page < 1)
             page = 1;
@@ -813,9 +820,9 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
             pageSize = 100;
 
         int offset = (page - 1) * pageSize;
-        List<String> sampleIds = baseObjectDAO.getPagedDistinctSampleIdsForStatuses(statusIds, offset, pageSize,
-                search);
-        long totalCount = baseObjectDAO.countDistinctSamplesForStatuses(statusIds, search);
+        List<String> sampleIds = baseObjectDAO.getPagedDistinctSampleIdsForStatuses(statusIds, offset, pageSize, search,
+                dateFrom, dateTo);
+        long totalCount = baseObjectDAO.countDistinctSamplesForStatuses(statusIds, search, dateFrom, dateTo);
         return new AnalysisService.PagedSampleIds(sampleIds, totalCount, page, pageSize);
     }
 

@@ -91,4 +91,53 @@ public class AnalysisDAOImplTest {
         assertEquals(Integer.valueOf(3), counts.get("10"));
         assertEquals(Integer.valueOf(5), counts.get("20"));
     }
+
+    @Test
+    public void getPagedDistinctSampleIdsForStatuses_appliesDateAndFullNameAndDashedLabNumberFilters() {
+        jakarta.persistence.Query nativeQuery = mock(jakarta.persistence.Query.class);
+        org.mockito.ArgumentCaptor<String> sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(entityManager.createNativeQuery(sqlCaptor.capture())).thenReturn(nativeQuery);
+        when(nativeQuery.setFirstResult(0)).thenReturn(nativeQuery);
+        when(nativeQuery.setMaxResults(10)).thenReturn(nativeQuery);
+        when(nativeQuery.getResultList()).thenReturn(Arrays.asList(101, 102));
+
+        java.sql.Timestamp from = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
+        java.sql.Timestamp to = java.sql.Timestamp.valueOf("2026-11-24 00:00:00");
+
+        List<String> ids = dao.getPagedDistinctSampleIdsForStatuses(Arrays.asList("4", "6"), 0, 10, "DEV01-26-0001",
+                from, to);
+
+        assertEquals(Arrays.asList("101", "102"), ids);
+        String sql = sqlCaptor.getValue();
+        assertTrue(sql.contains("s.received_date >= :dateFrom"));
+        assertTrue(sql.contains("s.received_date < :dateTo"));
+        assertTrue(sql.contains("replace(lower(s.accession_number), '-', '') LIKE :accSearch"));
+        assertTrue(sql.contains("coalesce(per.first_name, '') || ' ' || coalesce(per.last_name, '')"));
+        assertTrue(sql.contains("coalesce(per.last_name, '') || ' ' || coalesce(per.first_name, '')"));
+        assertTrue(sql.contains("coalesce(per.last_name, '') || ', ' || coalesce(per.first_name, '')"));
+        verify(nativeQuery).setParameter("dateFrom", from);
+        verify(nativeQuery).setParameter("dateTo", to);
+        verify(nativeQuery).setParameter("search", "%dev01-26-0001%");
+        verify(nativeQuery).setParameter("accSearch", "%dev01260001%");
+    }
+
+    @Test
+    public void countDistinctSamplesForStatuses_usesSameDateAndSearchFilters() {
+        jakarta.persistence.Query nativeQuery = mock(jakarta.persistence.Query.class);
+        org.mockito.ArgumentCaptor<String> sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(entityManager.createNativeQuery(sqlCaptor.capture())).thenReturn(nativeQuery);
+        when(nativeQuery.getSingleResult()).thenReturn(42L);
+
+        java.sql.Timestamp to = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
+
+        long count = dao.countDistinctSamplesForStatuses(Arrays.asList("4", "6"), "Ram Sharma", null, to);
+
+        assertEquals(42L, count);
+        String sql = sqlCaptor.getValue();
+        assertTrue(sql.contains("COUNT(DISTINCT si.samp_id)"));
+        assertTrue(sql.contains("s.received_date < :dateTo"));
+        verify(nativeQuery).setParameter("dateTo", to);
+        verify(nativeQuery).setParameter("search", "%ram sharma%");
+        verify(nativeQuery).setParameter("accSearch", "%ram sharma%");
+    }
 }

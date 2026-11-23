@@ -1877,47 +1877,27 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     @Transactional(readOnly = true)
     public List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit,
             String search) throws LIMSRuntimeException {
+        return getPagedDistinctSampleIdsForStatuses(statusIds, offset, limit, search, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit,
+            String search, Timestamp dateFrom, Timestamp dateTo) throws LIMSRuntimeException {
         if (statusIds == null || statusIds.isEmpty()) {
             return new java.util.ArrayList<>();
         }
         try {
             List<Integer> intIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
-
             boolean hasSearch = search != null && !search.trim().isEmpty();
 
-            // Native SQL: GROUP BY instead of DISTINCT so PostgreSQL allows ORDER BY
-            // on accession_number. DISTINCT + ORDER BY on a different column is rejected
-            // by PostgreSQL. GROUP BY samp_id + accession_number is safe because each
-            // sample has exactly one accession_number (1-to-1), so grouping by both
-            // is equivalent to grouping by samp_id alone.
-            //
-            // LEFT JOINs to sample_human / patient / person are used (not INNER JOIN)
-            // so that samples without a linked patient (e.g. QC samples) are still
-            // visible when no search term is provided.
-            StringBuilder sql = new StringBuilder("SELECT si.samp_id" + " FROM analysis a"
-                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " JOIN sample s       ON s.id  = si.samp_id"
-                    + " LEFT JOIN sample_human sh ON sh.samp_id    = si.samp_id"
-                    + " LEFT JOIN patient      p  ON p.id          = sh.patient_id"
-                    + " LEFT JOIN person       per ON per.id       = p.person_id"
-                    + " WHERE a.status_id IN (:statusIds)");
-
-            if (hasSearch) {
-                sql.append(" AND (" + "s.accession_number ILIKE :search" + " OR p.national_id   ILIKE :search"
-                        + " OR per.last_name   ILIKE :search" + " OR per.first_name  ILIKE :search"
-                        + " OR EXISTS (SELECT 1 FROM patient_identity pi2"
-                        + " JOIN patient_identity_type pit2 ON pi2.identity_type_id = pit2.id"
-                        + " WHERE pi2.patient_id = p.id AND pit2.identity_type = 'SUBJECT'"
-                        + " AND pi2.identity_data ILIKE :search)" + ")");
-            }
-
+            StringBuilder sql = new StringBuilder("SELECT si.samp_id");
+            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo);
             sql.append(" GROUP BY si.samp_id, s.accession_number" + " ORDER BY s.accession_number DESC");
 
-            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString())
-                    .setParameter("statusIds", intIds).setFirstResult(offset).setMaxResults(limit);
-
-            if (hasSearch) {
-                query.setParameter("search", "%" + search.trim().toLowerCase() + "%");
-            }
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString()).setFirstResult(offset)
+                    .setMaxResults(limit);
+            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo);
 
             @SuppressWarnings("unchecked")
             List<Object> raw = query.getResultList();
@@ -1947,44 +1927,76 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     @Override
     @Transactional(readOnly = true)
     public long countDistinctSamplesForStatuses(List<String> statusIds, String search) throws LIMSRuntimeException {
+        return countDistinctSamplesForStatuses(statusIds, search, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom,
+            Timestamp dateTo) throws LIMSRuntimeException {
         if (statusIds == null || statusIds.isEmpty()) {
             return 0L;
         }
         try {
             List<Integer> intIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
-
             boolean hasSearch = search != null && !search.trim().isEmpty();
 
-            // Same LEFT JOINs as getPagedDistinctSampleIdsForStatuses so the count
-            // is always consistent with the paged results.
-            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT si.samp_id)" + " FROM analysis a"
-                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " JOIN sample s       ON s.id  = si.samp_id"
-                    + " LEFT JOIN sample_human sh ON sh.samp_id    = si.samp_id"
-                    + " LEFT JOIN patient      p  ON p.id          = sh.patient_id"
-                    + " LEFT JOIN person       per ON per.id       = p.person_id"
-                    + " WHERE a.status_id IN (:statusIds)");
+            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT si.samp_id)");
+            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo);
 
-            if (hasSearch) {
-                sql.append(" AND (" + "s.accession_number ILIKE :search" + " OR p.national_id   ILIKE :search"
-                        + " OR per.last_name   ILIKE :search" + " OR per.first_name  ILIKE :search"
-                        + " OR EXISTS (SELECT 1 FROM patient_identity pi2"
-                        + " JOIN patient_identity_type pit2 ON pi2.identity_type_id = pit2.id"
-                        + " WHERE pi2.patient_id = p.id AND pit2.identity_type = 'SUBJECT'"
-                        + " AND pi2.identity_data ILIKE :search)" + ")");
-            }
-
-            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString()).setParameter("statusIds",
-                    intIds);
-
-            if (hasSearch) {
-                query.setParameter("search", "%" + search.trim().toLowerCase() + "%");
-            }
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString());
+            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo);
 
             Object result = query.getSingleResult();
             return result != null ? ((Number) result).longValue() : 0L;
         } catch (Exception e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in countDistinctSamplesForStatuses", e);
+        }
+    }
+
+    private void appendDashboardSampleFromAndWhere(StringBuilder sql, boolean hasSearch, Timestamp dateFrom,
+            Timestamp dateTo) {
+        sql.append(" FROM analysis a" + " JOIN sample_item si ON si.id = a.sampitem_id"
+                + " JOIN sample s       ON s.id  = si.samp_id"
+                + " LEFT JOIN sample_human sh ON sh.samp_id    = si.samp_id"
+                + " LEFT JOIN patient      p  ON p.id          = sh.patient_id"
+                + " LEFT JOIN person       per ON per.id       = p.person_id" + " WHERE a.status_id IN (:statusIds)");
+
+        if (dateFrom != null) {
+            sql.append(" AND s.received_date >= :dateFrom");
+        }
+        if (dateTo != null) {
+            sql.append(" AND s.received_date < :dateTo");
+        }
+        if (hasSearch) {
+            sql.append(" AND (" + "s.accession_number ILIKE :search"
+                    + " OR replace(lower(s.accession_number), '-', '') LIKE :accSearch"
+                    + " OR p.national_id   ILIKE :search" + " OR per.last_name   ILIKE :search"
+                    + " OR per.first_name  ILIKE :search"
+                    + " OR lower(coalesce(per.first_name, '') || ' ' || coalesce(per.last_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.last_name, '') || ' ' || coalesce(per.first_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.last_name, '') || ', ' || coalesce(per.first_name, '')) LIKE :search"
+                    + " OR EXISTS (SELECT 1 FROM patient_identity pi2"
+                    + " JOIN patient_identity_type pit2 ON pi2.identity_type_id = pit2.id"
+                    + " WHERE pi2.patient_id = p.id AND pit2.identity_type = 'SUBJECT'"
+                    + " AND pi2.identity_data ILIKE :search)" + ")");
+        }
+    }
+
+    private void bindDashboardSampleParams(jakarta.persistence.Query query, List<Integer> intStatusIds, String search,
+            Timestamp dateFrom, Timestamp dateTo) {
+        query.setParameter("statusIds", intStatusIds);
+        if (dateFrom != null) {
+            query.setParameter("dateFrom", dateFrom);
+        }
+        if (dateTo != null) {
+            query.setParameter("dateTo", dateTo);
+        }
+        if (search != null && !search.trim().isEmpty()) {
+            String term = search.trim().toLowerCase();
+            query.setParameter("search", "%" + term + "%");
+            query.setParameter("accSearch", "%" + term.replace("-", "") + "%");
         }
     }
 

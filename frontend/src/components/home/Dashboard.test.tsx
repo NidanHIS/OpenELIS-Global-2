@@ -1,0 +1,227 @@
+import React from "react";
+import { render, fireEvent, act } from "@testing-library/react";
+import { IntlProvider } from "react-intl";
+import HomeDashBoard from "./Dashboard";
+import UserSessionDetailsContext from "../../UserSessionDetailsContext";
+import { NotificationContext } from "../layout/Layout";
+import enMessages from "../../languages/en.json";
+import * as Utils from "../utils/Utils.js";
+
+jest.mock("../utils/Utils.js", () => ({
+  getFromOpenElisServer: jest.fn(),
+  getFromOpenElisServerV2: jest.fn(),
+  convertAlphaNumLabNumForDisplay: (v: string) => v,
+  hasRole: () => true,
+  Roles: { GLOBAL_ADMIN: "Global Administrator" },
+}));
+
+const mockGet = Utils.getFromOpenElisServer as jest.Mock;
+const mockGetV2 = Utils.getFromOpenElisServerV2 as jest.Mock;
+
+const renderDashboard = (initialTile: any = null) =>
+  render(
+    <IntlProvider locale="en" messages={enMessages}>
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { roles: ["Global Administrator"] } }}
+      >
+        <NotificationContext.Provider
+          value={{
+            notificationVisible: false,
+            setNotificationVisible: jest.fn(),
+            addNotification: jest.fn(),
+          }}
+        >
+          <HomeDashBoard initialTile={initialTile} />
+        </NotificationContext.Provider>
+      </UserSessionDetailsContext.Provider>
+    </IntlProvider>,
+  );
+
+describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    localStorage.clear();
+    jest.clearAllMocks();
+
+    mockGet.mockImplementation((url: string, cb: (res: any) => void) => {
+      if (url === "/rest/home-dashboard/metrics") {
+        cb({
+          ordersInProgress: 5,
+          ordersReadyForValidation: 3,
+          ordersCompletedToday: 2,
+          samplesToCollect: 4,
+        });
+      } else if (url === "/rest/user-test-sections/ALL") {
+        cb([]);
+      } else {
+        cb({ displayItems: [] });
+      }
+    });
+
+    mockGetV2.mockImplementation((url: string) => {
+      if (
+        url.includes("grouped-orders/paged") ||
+        url.includes("validation-orders/paged")
+      ) {
+        return Promise.resolve({
+          items: [
+            {
+              id: "1",
+              labNumber: "ACC001",
+              patientId: "P1",
+              patientName: "Ram Sharma",
+              orderDate: "11/23/2026",
+              pendingResultCount: 1,
+              pendingValidationCount: 0,
+              testCount: 1,
+              completed: false,
+            },
+          ],
+          totalCount: 25,
+          page: 1,
+          pageSize: 10,
+          totalPages: 3,
+        });
+      }
+      return Promise.resolve({
+        items: [],
+        totalCount: 0,
+        page: 1,
+        pageSize: 10,
+        totalPages: 0,
+      });
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const rightPanelCalls = () =>
+    mockGetV2.mock.calls
+      .map((c) => String(c[0]))
+      .filter(
+        (u) =>
+          u.includes("/rest/home-dashboard/grouped-orders/paged") ||
+          u.includes("/rest/home-dashboard/validation-orders/paged"),
+      );
+
+  test("switching to Backlog calls grouped-orders/paged with dateTo", async () => {
+    const { container } = renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const initialCalls = rightPanelCalls();
+    expect(initialCalls.length).toBeGreaterThanOrEqual(1);
+    expect(initialCalls[initialCalls.length - 1]).toContain("dateFrom=");
+
+    mockGetV2.mockClear();
+    const tabGroups = Array.from(
+      container.querySelectorAll(".split-dashboard-tabs-group"),
+    );
+    const rightGroup = tabGroups.find((g) =>
+      /samples collected/i.test(g.textContent || ""),
+    );
+    expect(rightGroup).toBeTruthy();
+    const backlogBtn = Array.from(
+      rightGroup!.querySelectorAll("button.dashboard-table-toggle-btn"),
+    ).find((b) => /backlog/i.test(b.textContent || ""));
+    expect(backlogBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(backlogBtn!);
+      await Promise.resolve();
+    });
+
+    const calls = rightPanelCalls();
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toContain("/rest/home-dashboard/grouped-orders/paged");
+    expect(calls[0]).toContain("dateTo=");
+    expect(calls[0]).not.toContain("dateFrom=");
+  });
+
+  test("typing 5 characters quickly causes 1 debounced request and page 2 keeps search", async () => {
+    const { container } = renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    mockGetV2.mockClear();
+    const searchInput = container.querySelector(
+      "#right-panel-search",
+    ) as HTMLInputElement;
+    expect(searchInput).toBeTruthy();
+
+    act(() => {
+      fireEvent.change(searchInput, { target: { value: "r" } });
+      fireEvent.change(searchInput, { target: { value: "ra" } });
+      fireEvent.change(searchInput, { target: { value: "ram" } });
+      fireEvent.change(searchInput, { target: { value: "ram " } });
+      fireEvent.change(searchInput, { target: { value: "ram s" } });
+    });
+
+    // Before 350ms debounce fires: 0 requests
+    expect(rightPanelCalls().length).toBe(0);
+
+    await act(async () => {
+      jest.advanceTimersByTime(350);
+      await Promise.resolve();
+    });
+
+    const searchCalls = rightPanelCalls();
+    expect(searchCalls.length).toBe(1);
+    expect(searchCalls[0]).toContain("search=ram+s");
+    expect(searchCalls[0]).toContain("page=1");
+
+    // Go to page 2 — must preserve search=ram+s
+    mockGetV2.mockClear();
+    const nextBtn = container.querySelector(
+      ".split-panel--right .cds--pagination__button--forward",
+    ) as HTMLButtonElement;
+    expect(nextBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(nextBtn);
+      await Promise.resolve();
+    });
+
+    const page2Calls = rightPanelCalls();
+    expect(page2Calls.length).toBe(1);
+    expect(page2Calls[0]).toContain("page=2");
+    expect(page2Calls[0]).toContain("search=ram+s");
+  });
+
+  test("validation tile page 2 still hits validation-orders/paged", async () => {
+    const { container } = renderDashboard({
+      title: "Orders Ready for Validation",
+      subTitle: "Awaiting validation",
+      type: "ORDERS_READY_FOR_VALIDATION",
+      value: 3,
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    let calls = rightPanelCalls();
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toContain("/rest/home-dashboard/validation-orders/paged");
+    expect(calls[0]).toContain("page=1");
+
+    mockGetV2.mockClear();
+    const nextBtn = container.querySelector(
+      ".split-panel--right .cds--pagination__button--forward",
+    ) as HTMLButtonElement;
+    expect(nextBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(nextBtn);
+      await Promise.resolve();
+    });
+
+    calls = rightPanelCalls();
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toContain("/rest/home-dashboard/validation-orders/paged");
+    expect(calls[0]).toContain("page=2");
+  });
+});

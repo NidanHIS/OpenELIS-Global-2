@@ -55,7 +55,9 @@ import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { NotificationContext } from "../layout/Layout";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 
-interface DashBoardProps {}
+interface DashBoardProps {
+  initialTile?: Tile | null;
+}
 
 interface Tile {
   title: string | JSX.Element;
@@ -93,7 +95,7 @@ interface Notification {
 
 type PanelView = "ACTIVE" | "BACKLOG";
 
-const HomeDashBoard: React.FC<DashBoardProps> = () => {
+const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
   const intl = useIntl();
 
   const [counts, setCounts] = useState({
@@ -122,8 +124,40 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const [selectedTestSection, setSelectedTestSection] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const [rightPage, setRightPage] = useState(1);
-  const [rightPageSize, setRightPageSize] = useState(10);
+  const [rightQuery, setRightQuery] = useState<{
+    view: PanelView;
+    page: number;
+    pageSize: number;
+    search: string;
+  }>(() => {
+    let initialView: PanelView = "ACTIVE";
+    try {
+      const stored = localStorage.getItem("dashboard_right_panel");
+      if (stored === "ACTIVE" || stored === "BACKLOG") {
+        initialView = stored;
+      }
+    } catch {
+      initialView = "ACTIVE";
+    }
+    return { view: initialView, page: 1, pageSize: 10, search: "" };
+  });
+  const rightPanelView = rightQuery.view;
+  const rightPage = rightQuery.page;
+  const rightPageSize = rightQuery.pageSize;
+  const debouncedRightSearch = rightQuery.search;
+  const setRightPanelView = useCallback((view: PanelView) => {
+    setRightQuery((prev) =>
+      prev.view === view && prev.page === 1 ? prev : { ...prev, view, page: 1 },
+    );
+  }, []);
+  const setRightPage = useCallback((page: number) => {
+    setRightQuery((prev) => (prev.page === page ? prev : { ...prev, page }));
+  }, []);
+  const setRightPageSize = useCallback((pageSize: number) => {
+    setRightQuery((prev) =>
+      prev.pageSize === pageSize ? prev : { ...prev, pageSize },
+    );
+  }, []);
   const [leftPage, setLeftPage] = useState(1);
   const [leftPageSize, setLeftPageSize] = useState(10);
   const [nextPage, setNextPage] = useState(null);
@@ -132,7 +166,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const [currentApiPage, setCurrentApiPage] = useState(null);
   const [totalApiPages, setTotalApiPages] = useState(null);
 
-  const [selectedTile, setSelectedTile] = useState<Tile>(null);
+  const [selectedTile, setSelectedTile] = useState<Tile>(initialTile);
 
   const [rightSearch, setRightSearch] = useState("");
   const [leftSearch, setLeftSearch] = useState("");
@@ -164,14 +198,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const rightSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const [rightPanelView, setRightPanelView] = useState<PanelView>(() => {
-    try {
-      const stored = localStorage.getItem("dashboard_right_panel");
-      return (stored as PanelView) || "ACTIVE";
-    } catch {
-      return "ACTIVE";
-    }
-  });
   const [leftPanelView, setLeftPanelView] = useState<PanelView>(() => {
     try {
       const stored = localStorage.getItem("dashboard_left_panel");
@@ -281,6 +307,12 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
 
   useEffect(() => {
     if (selectedTile == null) return;
+    if (isSplitLayout(selectedTile.type)) {
+      setNextPage(null);
+      setPreviousPage(null);
+      setPagination(false);
+      return;
+    }
     const seq = ++tileLoadSequence.current;
     setNextPage(null);
     setPreviousPage(null);
@@ -290,8 +322,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       getFromOpenElisServer(getTileEndpoint(selectedTile), (d) =>
         loadTimeMetrics(d, seq),
       );
-    } else if (isSplitLayout(selectedTile.type)) {
-      loadOngoingOrdersData(seq);
     } else {
       getFromOpenElisServer(getTileEndpoint(selectedTile), (res) =>
         loadData(res, false, seq),
@@ -309,29 +339,22 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     };
   }, []);
 
+  const prevSelectedTileTypeRef = useRef<MetricType | null>(null);
   useEffect(() => {
-    setRightSearch("");
-    setLeftSearch("");
-    try {
-      setRightPanelView(
-        (localStorage.getItem("dashboard_right_panel") as PanelView) ||
-          "ACTIVE",
-      );
-      setLeftPanelView(
-        (localStorage.getItem("dashboard_left_panel") as PanelView) || "ACTIVE",
-      );
-    } catch {
-      setRightPanelView("ACTIVE");
-      setLeftPanelView("ACTIVE");
+    const currentType = selectedTile?.type ?? null;
+    if (
+      prevSelectedTileTypeRef.current !== null &&
+      prevSelectedTileTypeRef.current !== currentType
+    ) {
+      setRightSearch("");
+      setLeftSearch("");
+      setRightQuery((prev) => ({ ...prev, page: 1, search: "" }));
+      setLeftPage(1);
+      patientNameCache.current = {};
     }
-    setRightPage(1);
-    setLeftPage(1);
-    patientNameCache.current = {};
+    prevSelectedTileTypeRef.current = currentType;
   }, [selectedTile?.type]);
 
-  useEffect(() => {
-    setRightPage(1);
-  }, [rightSearch, rightPanelView]);
   useEffect(() => {
     setLeftPage(1);
   }, [leftSearch, leftPanelView]);
@@ -342,16 +365,56 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     fetchIncomingOrdersPage(leftPage, leftPageSize, leftPanelView, leftSearch);
   }, [leftPage, leftPageSize, leftPanelView]);
 
-  // ── REACTIVE RIGHT PANEL FETCH ────────────────────────────────────────────────
-  // Fires whenever rightPage or rightPageSize changes on the ON_GOING_ORDERS tile.
-  // Only active when the selected tile uses the split layout (ON_GOING_ORDERS /
-  // ORDERS_IN_PROGRESS) — other tiles use the old session-based paging path.
+  // Debounce rightSearch by 350ms; update search + reset page to 1 in one state update.
   useEffect(() => {
-    if (selectedTile == null || !isSplitLayout(selectedTile.type)) return;
+    if (rightSearchDebounceRef.current) {
+      clearTimeout(rightSearchDebounceRef.current);
+    }
+    rightSearchDebounceRef.current = setTimeout(() => {
+      setRightQuery((prev) =>
+        prev.search === rightSearch
+          ? prev
+          : { ...prev, search: rightSearch, page: 1 },
+      );
+    }, 350);
+    return () => {
+      if (rightSearchDebounceRef.current) {
+        clearTimeout(rightSearchDebounceRef.current);
+      }
+    };
+  }, [rightSearch]);
+
+  // Single reactive right-panel fetch for all split-layout tiles.
+  useEffect(() => {
+    if (!selectedTile || !isSplitLayout(selectedTile.type)) return;
+    const controller = new AbortController();
     const seq = ++tileLoadSequence.current;
+    const endpoint =
+      selectedTile.type === "ORDERS_READY_FOR_VALIDATION"
+        ? "/rest/home-dashboard/validation-orders/paged"
+        : "/rest/home-dashboard/grouped-orders/paged";
+
     setLoading(true);
-    fetchGroupedOrdersPage(rightPage, rightPageSize, seq);
-  }, [rightPage, rightPageSize]);
+    fetchGroupedOrdersPage(
+      rightPage,
+      rightPageSize,
+      seq,
+      endpoint,
+      debouncedRightSearch,
+      rightPanelView,
+      controller.signal,
+    );
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    selectedTile?.type,
+    rightPanelView,
+    rightPage,
+    rightPageSize,
+    debouncedRightSearch,
+  ]);
 
   // Search is debounced: wait 350ms after the user stops typing before fetching.
   // This avoids hammering the backend on every keystroke.
@@ -370,32 +433,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       }
     };
   }, [leftSearch]);
-
-  // Right panel search is also debounced — same 350ms pattern as left panel.
-  // Only active when a split-layout tile is selected (ON_GOING_ORDERS,
-  // ORDERS_IN_PROGRESS, ORDERS_READY_FOR_VALIDATION).
-  useEffect(() => {
-    if (!selectedTile || !isSplitLayout(selectedTile.type)) return;
-
-    if (rightSearchDebounceRef.current) {
-      clearTimeout(rightSearchDebounceRef.current);
-    }
-    rightSearchDebounceRef.current = setTimeout(() => {
-      // Reset to page 1 whenever search term changes, then fetch
-      setRightPage(1);
-      const seq = ++tileLoadSequence.current;
-      const endpoint =
-        selectedTile.type === "ORDERS_READY_FOR_VALIDATION"
-          ? "/rest/home-dashboard/validation-orders/paged"
-          : "/rest/home-dashboard/grouped-orders/paged";
-      fetchGroupedOrdersPage(1, rightPageSize, seq, endpoint, rightSearch);
-    }, 350);
-    return () => {
-      if (rightSearchDebounceRef.current) {
-        clearTimeout(rightSearchDebounceRef.current);
-      }
-    };
-  }, [rightSearch]);
 
   const fetchTestSections = (res) => {
     setTestSections(res);
@@ -722,46 +759,38 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     seq: number,
     endpoint = "/rest/home-dashboard/grouped-orders/paged",
     search = "",
+    panelView: PanelView = "ACTIVE",
+    signal: AbortSignal | null = null,
   ) => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
     const params = new URLSearchParams();
     params.set("page", String(page));
     params.set("pageSize", String(pageSize));
+    if (panelView === "ACTIVE") {
+      params.set("dateFrom", todayIso);
+    } else {
+      params.set("dateTo", todayIso);
+    }
     if (search && search.trim()) {
       params.set("search", search.trim());
     }
     const url = `${endpoint}?${params.toString()}`;
 
     try {
-      const res: any = await getFromOpenElisServerV2(url);
-      if (seq !== tileLoadSequence.current) return;
+      const res: any = await getFromOpenElisServerV2(url, signal);
+      if (signal?.aborted || seq !== tileLoadSequence.current) return;
 
       const items = Array.isArray(res?.items) ? res.items : [];
       setRightTotalCount(res?.totalCount ?? 0);
       // Wrap in the displayItems shape that loadData expects
       loadData({ displayItems: items }, true, seq);
     } catch {
-      if (seq === tileLoadSequence.current) {
+      if (!signal?.aborted && seq === tileLoadSequence.current) {
         loadData({ displayItems: [] }, true, seq);
       }
-    }
-  };
-
-  const loadOngoingOrdersData = async (seq: number) => {
-    // Pick the right paged endpoint based on which tile is active.
-    const endpoint =
-      selectedTile?.type === "ORDERS_READY_FOR_VALIDATION"
-        ? "/rest/home-dashboard/validation-orders/paged"
-        : "/rest/home-dashboard/grouped-orders/paged";
-    try {
-      await fetchGroupedOrdersPage(
-        rightPage,
-        rightPageSize,
-        seq,
-        endpoint,
-        rightSearch,
-      );
-    } catch {
-      loadData({ displayItems: [] }, true, seq);
     }
   };
 
@@ -2178,7 +2207,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                           <DataTable
                             rows={
                               isSplitLayout(selectedTile?.type)
-                                ? filteredRightData
+                                ? data
                                 : filteredRightData.slice(
                                     (rightPage - 1) * rightPageSize,
                                     rightPage * rightPageSize,
@@ -2259,8 +2288,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                           </DataTable>
                           <Pagination
                             onChange={({ page: p, pageSize: ps }) => {
-                              setRightPage(p);
-                              setRightPageSize(ps);
+                              setRightQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
                             }}
                             page={rightPage}
                             pageSize={rightPageSize}
@@ -2311,10 +2343,14 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                       ) : (
                         <>
                           <DataTable
-                            rows={filteredBacklogData.slice(
-                              (rightPage - 1) * rightPageSize,
-                              rightPage * rightPageSize,
-                            )}
+                            rows={
+                              isSplitLayout(selectedTile?.type)
+                                ? data
+                                : filteredBacklogData.slice(
+                                    (rightPage - 1) * rightPageSize,
+                                    rightPage * rightPageSize,
+                                  )
+                            }
                             headers={groupedOrderHeaders}
                             isSortable
                           >
@@ -2377,13 +2413,20 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                           </DataTable>
                           <Pagination
                             onChange={({ page: p, pageSize: ps }) => {
-                              setRightPage(p);
-                              setRightPageSize(ps);
+                              setRightQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
                             }}
                             page={rightPage}
                             pageSize={rightPageSize}
                             pageSizes={[10, 20, 50, 100]}
-                            totalItems={filteredBacklogData.length}
+                            totalItems={
+                              isSplitLayout(selectedTile?.type)
+                                ? rightTotalCount
+                                : filteredBacklogData.length
+                            }
                             forwardText={intl.formatMessage({
                               id: "pagination.forward",
                             })}

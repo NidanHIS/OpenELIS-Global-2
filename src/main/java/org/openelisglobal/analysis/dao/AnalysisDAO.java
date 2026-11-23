@@ -282,6 +282,9 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
     List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit, String search)
             throws LIMSRuntimeException;
 
+    List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit, String search,
+            Timestamp dateFrom, Timestamp dateTo) throws LIMSRuntimeException;
+
     /**
      * Returns the total count of distinct samples that have at least one analysis
      * with one of the given status IDs.
@@ -297,6 +300,9 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
      * @return count of distinct samples
      */
     long countDistinctSamplesForStatuses(List<String> statusIds, String search) throws LIMSRuntimeException;
+
+    long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom, Timestamp dateTo)
+            throws LIMSRuntimeException;
 
     List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds)
             throws LIMSRuntimeException;

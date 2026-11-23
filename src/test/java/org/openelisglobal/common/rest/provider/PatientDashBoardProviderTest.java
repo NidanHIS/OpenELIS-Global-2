@@ -81,8 +81,8 @@ public class PatientDashBoardProviderTest {
         // active)
         List<String> orderedSampleIds = Arrays.asList("200", "100");
         AnalysisService.PagedSampleIds pagedIds = new AnalysisService.PagedSampleIds(orderedSampleIds, 2L, 1, 10);
-        when(analysisService.getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(1), eq(10), eq(null)))
-                .thenReturn(pagedIds);
+        when(analysisService.getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(1), eq(10), eq(null),
+                eq(null), eq(null))).thenReturn(pagedIds);
 
         Analysis aActive = makeAnalysis("1", "100", "ACC-0001", "4");
         Analysis aFinalized = makeAnalysis("2", "200", "ACC-0002", "6");
@@ -95,7 +95,7 @@ public class PatientDashBoardProviderTest {
         when(analysisService.getAnalysisCountBySampleIds(orderedSampleIds)).thenReturn(counts);
 
         ResponseEntity<PatientDashBoardProvider.PagedGroupedOrdersResponse> resp = provider.getGroupedOrdersPaged(1, 10,
-                null);
+                null, null, null);
 
         assertEquals(200, resp.getStatusCode().value());
         List<OrderDisplayBean> items = resp.getBody().getItems();
@@ -117,8 +117,8 @@ public class PatientDashBoardProviderTest {
     public void getValidationOrdersPaged_usesScopedQueryAndPreservesOrder() {
         List<String> orderedSampleIds = Arrays.asList("300", "200");
         AnalysisService.PagedSampleIds pagedIds = new AnalysisService.PagedSampleIds(orderedSampleIds, 2L, 1, 10);
-        when(analysisService.getPagedSampleIdsForStatuses(eq(Collections.singletonList("13")), eq(1), eq(10), eq(null)))
-                .thenReturn(pagedIds);
+        when(analysisService.getPagedSampleIdsForStatuses(eq(Collections.singletonList("13")), eq(1), eq(10), eq(null),
+                eq(null), eq(null))).thenReturn(pagedIds);
 
         Analysis a1 = makeAnalysis("10", "200", "ACC-0002", "13");
         Analysis a2 = makeAnalysis("11", "300", "ACC-0003", "13");
@@ -131,7 +131,7 @@ public class PatientDashBoardProviderTest {
         when(analysisService.getAnalysisCountBySampleIds(orderedSampleIds)).thenReturn(counts);
 
         ResponseEntity<PatientDashBoardProvider.PagedGroupedOrdersResponse> resp = provider.getValidationOrdersPaged(1,
-                10, null);
+                10, null, null, null);
 
         assertEquals(200, resp.getStatusCode().value());
         List<OrderDisplayBean> items = resp.getBody().getItems();
@@ -143,5 +143,21 @@ public class PatientDashBoardProviderTest {
 
         verify(analysisService, never()).getAnalysesForStatusIds(anyList());
         verify(analysisService, never()).getAnalysesBySampleId(any());
+    }
+
+    @Test
+    public void getGroupedOrdersPaged_parsesDateFromAndDateTo() {
+        java.sql.Timestamp expectedFrom = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
+        AnalysisService.PagedSampleIds emptyPage = new AnalysisService.PagedSampleIds(Collections.emptyList(), 0L, 1,
+                10);
+        when(analysisService.getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(2), eq(10),
+                eq("ram sharma"), eq(expectedFrom), eq(null))).thenReturn(emptyPage);
+
+        ResponseEntity<PatientDashBoardProvider.PagedGroupedOrdersResponse> resp = provider.getGroupedOrdersPaged(2, 10,
+                "ram sharma", "2026-11-23", null);
+
+        assertEquals(200, resp.getStatusCode().value());
+        verify(analysisService).getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(2), eq(10),
+                eq("ram sharma"), eq(expectedFrom), eq(null));
     }
 }

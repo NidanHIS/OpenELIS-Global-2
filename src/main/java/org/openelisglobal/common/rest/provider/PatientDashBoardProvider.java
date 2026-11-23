@@ -3,8 +3,11 @@ package org.openelisglobal.common.rest.provider;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.InvocationTargetException;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -799,7 +802,8 @@ public class PatientDashBoardProvider {
     public ResponseEntity<PagedGroupedOrdersResponse> getGroupedOrdersPaged(
             @RequestParam(required = false, defaultValue = "1") int page,
             @RequestParam(required = false, defaultValue = "10") int pageSize,
-            @RequestParam(required = false) String search) {
+            @RequestParam(required = false) String search, @RequestParam(required = false) String dateFrom,
+            @RequestParam(required = false) String dateTo) {
 
         // Collect all three status IDs that belong in this view:
         // NotStarted (pending result), TechnicalAcceptance (pending validation),
@@ -809,9 +813,12 @@ public class PatientDashBoardProvider {
         allStatusIds.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
         allStatusIds.add(iStatusService.getStatusID(AnalysisStatus.Finalized));
 
+        Timestamp from = parseDateToTimestampStart(dateFrom);
+        Timestamp to = parseDateToTimestampStart(dateTo);
+
         // Get the page of distinct sample IDs from the service (2 DB queries total).
         AnalysisService.PagedSampleIds pagedIds = analysisService.getPagedSampleIdsForStatuses(allStatusIds, page,
-                pageSize, search);
+                pageSize, search, from, to);
 
         List<String> sampleIds = pagedIds.getSampleIds();
         List<OrderDisplayBean> items = new ArrayList<>();
@@ -920,15 +927,19 @@ public class PatientDashBoardProvider {
     public ResponseEntity<PagedGroupedOrdersResponse> getValidationOrdersPaged(
             @RequestParam(required = false, defaultValue = "1") int page,
             @RequestParam(required = false, defaultValue = "10") int pageSize,
-            @RequestParam(required = false) String search) {
+            @RequestParam(required = false) String search, @RequestParam(required = false) String dateFrom,
+            @RequestParam(required = false) String dateTo) {
 
         // Only TechnicalAcceptance — same as the legacy VALIDATION-Grouped endpoint.
         List<String> statusIds = new ArrayList<>();
         statusIds.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
 
+        Timestamp from = parseDateToTimestampStart(dateFrom);
+        Timestamp to = parseDateToTimestampStart(dateTo);
+
         // Page of distinct sample IDs (2 DB queries: count + page).
         AnalysisService.PagedSampleIds pagedIds = analysisService.getPagedSampleIdsForStatuses(statusIds, page,
-                pageSize, search);
+                pageSize, search, from, to);
 
         List<String> sampleIds = pagedIds.getSampleIds();
         List<OrderDisplayBean> items = new ArrayList<>();
@@ -950,6 +961,20 @@ public class PatientDashBoardProvider {
                 pagedIds.getPage(), pagedIds.getPageSize(), pagedIds.getTotalPages());
 
         return ResponseEntity.ok(response);
+    }
+
+    private Timestamp parseDateToTimestampStart(String isoDate) {
+        if (isoDate == null || isoDate.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            LocalDate date = LocalDate.parse(isoDate.trim());
+            return Timestamp.valueOf(date.atTime(LocalTime.MIDNIGHT));
+        } catch (DateTimeParseException e) {
+            org.openelisglobal.common.log.LogEvent.logWarn(this.getClass().getSimpleName(), "parseDateToTimestampStart",
+                    "Invalid date param '" + isoDate + "', ignoring");
+            return null;
+        }
     }
 
     private Map<String, String> buildAccessionToSampleIdMap(List<Analysis> analyses) {
