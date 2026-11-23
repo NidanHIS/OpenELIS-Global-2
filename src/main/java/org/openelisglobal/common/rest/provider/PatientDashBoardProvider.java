@@ -963,6 +963,27 @@ public class PatientDashBoardProvider {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping(value = "home-dashboard/workflow-summary", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<AnalysisService.WorkflowSummary> getWorkflowSummary(
+            @RequestParam(required = false) String dateFrom, @RequestParam(required = false) String dateTo) {
+        String notStartedId = iStatusService.getStatusID(AnalysisStatus.NotStarted);
+        String techAcceptanceId = iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance);
+        String finalizedId = iStatusService.getStatusID(AnalysisStatus.Finalized);
+
+        List<String> allStatusIds = new ArrayList<>();
+        allStatusIds.add(notStartedId);
+        allStatusIds.add(techAcceptanceId);
+        allStatusIds.add(finalizedId);
+
+        Timestamp from = parseDateToTimestampStart(dateFrom);
+        Timestamp to = parseDateToTimestampStart(dateTo);
+
+        AnalysisService.WorkflowSummary summary = analysisService.getWorkflowSummary(allStatusIds, notStartedId,
+                techAcceptanceId, from, to);
+        return ResponseEntity.ok(summary);
+    }
+
     private Timestamp parseDateToTimestampStart(String isoDate) {
         if (isoDate == null || isoDate.trim().isEmpty()) {
             return null;

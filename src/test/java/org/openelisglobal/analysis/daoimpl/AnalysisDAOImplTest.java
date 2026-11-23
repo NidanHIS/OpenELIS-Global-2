@@ -140,4 +140,27 @@ public class AnalysisDAOImplTest {
         verify(nativeQuery).setParameter("search", "%ram sharma%");
         verify(nativeQuery).setParameter("accSearch", "%ram sharma%");
     }
+
+    @Test
+    public void getWorkflowSummary_returnsAggregatedCountsWithDateFilter() {
+        jakarta.persistence.Query nativeQuery = mock(jakarta.persistence.Query.class);
+        org.mockito.ArgumentCaptor<String> sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(entityManager.createNativeQuery(sqlCaptor.capture())).thenReturn(nativeQuery);
+        when(nativeQuery.setParameter(eq("statusIds"), eq(Arrays.asList(4, 13, 6)))).thenReturn(nativeQuery);
+        when(nativeQuery.setParameter(eq("notStartedId"), eq(4))).thenReturn(nativeQuery);
+        when(nativeQuery.setParameter(eq("techAcceptanceId"), eq(13))).thenReturn(nativeQuery);
+        when(nativeQuery.getSingleResult()).thenReturn(new Object[] { 15L, 12L, 8L, 4L, 30L });
+
+        java.sql.Timestamp from = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
+        org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary summary = dao
+                .getWorkflowSummary(Arrays.asList("4", "13", "6"), "4", "13", from, null);
+
+        assertEquals(15L, summary.getOrderCount());
+        assertEquals(12L, summary.getPatientCount());
+        assertEquals(8L, summary.getPendingResultCount());
+        assertEquals(4L, summary.getPendingValidationCount());
+        assertEquals(30L, summary.getTestCount());
+        assertTrue(sqlCaptor.getValue().contains("s.received_date >= :dateFrom"));
+        verify(nativeQuery).setParameter("dateFrom", from);
+    }
 }

@@ -59,6 +59,15 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     });
 
     mockGetV2.mockImplementation((url: string) => {
+      if (url.includes("/rest/home-dashboard/workflow-summary")) {
+        return Promise.resolve({
+          orderCount: 42,
+          patientCount: 30,
+          pendingResultCount: 18,
+          pendingValidationCount: 9,
+          testCount: 85,
+        });
+      }
       if (
         url.includes("grouped-orders/paged") ||
         url.includes("validation-orders/paged")
@@ -223,5 +232,83 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     expect(calls.length).toBe(1);
     expect(calls[0]).toContain("/rest/home-dashboard/validation-orders/paged");
     expect(calls[0]).toContain("page=2");
+  });
+
+  test("mount fires exactly 1 left request and 1 workflow-summary request (Phase 3)", async () => {
+    renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const allV2Urls = mockGetV2.mock.calls.map((c) => String(c[0]));
+    const leftCalls = allV2Urls.filter((u) =>
+      u.includes("/rest/incoming-orders/paged"),
+    );
+    const summaryCalls = allV2Urls.filter((u) =>
+      u.includes("/rest/home-dashboard/workflow-summary"),
+    );
+    expect(leftCalls.length).toBe(1);
+    expect(summaryCalls.length).toBe(1);
+    expect(summaryCalls[0]).toContain("dateFrom=");
+  });
+
+  test("left panel still fetches after Minimize and re-open sequence (Phase 3)", async () => {
+    const { container } = renderDashboard({
+      title: "Orders Completed Today",
+      subTitle: "Completed",
+      type: "ORDERS_COMPLETED_TODAY",
+      value: 2,
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Click Minimize icon on the single-panel view
+    const minimizeWrapper = container.querySelector(
+      ".tile-icon .icon-wrapper",
+    ) as HTMLElement;
+    expect(minimizeWrapper).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(minimizeWrapper);
+      await Promise.resolve();
+    });
+
+    // Now on tile grid: click "In Progress" tile to re-open split layout
+    const tiles = Array.from(container.querySelectorAll(".dashboard-tile"));
+    const inProgressTile = tiles.find((t) =>
+      /in progress/i.test(t.textContent || ""),
+    );
+    expect(inProgressTile).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(inProgressTile!);
+      await Promise.resolve();
+    });
+
+    // Now switch to LEFT tab & Backlog — must still fetch!
+    mockGetV2.mockClear();
+    const tabGroups = Array.from(
+      container.querySelectorAll(".split-dashboard-tabs-group"),
+    );
+    const leftGroup = tabGroups.find((g) =>
+      /samples to collect/i.test(g.textContent || ""),
+    );
+    expect(leftGroup).toBeTruthy();
+    const leftBacklogBtn = Array.from(
+      leftGroup!.querySelectorAll("button.dashboard-table-toggle-btn"),
+    ).find((b) => /backlog/i.test(b.textContent || ""));
+    expect(leftBacklogBtn).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(leftBacklogBtn!);
+      await Promise.resolve();
+    });
+
+    const leftCalls = mockGetV2.mock.calls
+      .map((c) => String(c[0]))
+      .filter((u) => u.includes("/rest/incoming-orders/paged"));
+    expect(leftCalls.length).toBe(1);
+    expect(leftCalls[0]).toContain("dateTo=");
   });
 });

@@ -1030,6 +1030,7 @@
   "dashboard.complete.orders.label": "Completed Orders",
   "dashboard.in.progress.label": "In Progress",
   "dashboard.in.progress.subtitle.label": "Pending Results",
+  "dashboard.in.progress.tooltip": "Counts individual pending tests (not orders)",
   "dashboard.orders.subtitle.label": "Total Orders Completed Today",
   "dashboard.partially.completed..subtitle.label": "Total Orders Completed Today",
   "dashboard.partially.completed.label": "Partially Completed Today",

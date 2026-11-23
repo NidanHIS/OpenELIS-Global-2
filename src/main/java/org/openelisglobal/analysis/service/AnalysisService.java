@@ -265,6 +265,46 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
 
     java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds);
 
+    WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId,
+            Timestamp dateFrom, Timestamp dateTo);
+
+    final class WorkflowSummary {
+        private final long orderCount;
+        private final long patientCount;
+        private final long pendingResultCount;
+        private final long pendingValidationCount;
+        private final long testCount;
+
+        public WorkflowSummary(long orderCount, long patientCount, long pendingResultCount, long pendingValidationCount,
+                long testCount) {
+            this.orderCount = orderCount;
+            this.patientCount = patientCount;
+            this.pendingResultCount = pendingResultCount;
+            this.pendingValidationCount = pendingValidationCount;
+            this.testCount = testCount;
+        }
+
+        public long getOrderCount() {
+            return orderCount;
+        }
+
+        public long getPatientCount() {
+            return patientCount;
+        }
+
+        public long getPendingResultCount() {
+            return pendingResultCount;
+        }
+
+        public long getPendingValidationCount() {
+            return pendingValidationCount;
+        }
+
+        public long getTestCount() {
+            return testCount;
+        }
+    }
+
     /**
      * Immutable result wrapper returned by {@link #getPagedSampleIdsForStatuses}.
      *

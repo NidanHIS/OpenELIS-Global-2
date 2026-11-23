@@ -2050,4 +2050,56 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             throw new LIMSRuntimeException("Error in getAnalysisCountBySampleIds", e);
         }
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(
+            List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom,
+            Timestamp dateTo) throws LIMSRuntimeException {
+        if (statusIds == null || statusIds.isEmpty()) {
+            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(0L, 0L, 0L, 0L, 0L);
+        }
+        try {
+            List<Integer> intStatusIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+            int notStartedInt = Integer.parseInt(notStartedStatusId);
+            int techAcceptanceInt = Integer.parseInt(techAcceptanceStatusId);
+
+            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT si.samp_id),"
+                    + " COUNT(DISTINCT sh.patient_id),"
+                    + " COALESCE(SUM(CASE WHEN a.status_id = :notStartedId THEN 1 ELSE 0 END), 0),"
+                    + " COALESCE(SUM(CASE WHEN a.status_id = :techAcceptanceId THEN 1 ELSE 0 END), 0)," + " COUNT(a.id)"
+                    + " FROM analysis a" + " JOIN sample_item si ON si.id = a.sampitem_id"
+                    + " JOIN sample s ON s.id = si.samp_id" + " LEFT JOIN sample_human sh ON sh.samp_id = si.samp_id"
+                    + " WHERE a.status_id IN (:statusIds)");
+
+            if (dateFrom != null) {
+                sql.append(" AND s.received_date >= :dateFrom");
+            }
+            if (dateTo != null) {
+                sql.append(" AND s.received_date < :dateTo");
+            }
+
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString())
+                    .setParameter("statusIds", intStatusIds).setParameter("notStartedId", notStartedInt)
+                    .setParameter("techAcceptanceId", techAcceptanceInt);
+            if (dateFrom != null) {
+                query.setParameter("dateFrom", dateFrom);
+            }
+            if (dateTo != null) {
+                query.setParameter("dateTo", dateTo);
+            }
+
+            Object[] row = (Object[]) query.getSingleResult();
+            long orderCount = row != null && row[0] != null ? ((Number) row[0]).longValue() : 0L;
+            long patientCount = row != null && row[1] != null ? ((Number) row[1]).longValue() : 0L;
+            long pendingResultCount = row != null && row[2] != null ? ((Number) row[2]).longValue() : 0L;
+            long pendingValidationCount = row != null && row[3] != null ? ((Number) row[3]).longValue() : 0L;
+            long testCount = row != null && row[4] != null ? ((Number) row[4]).longValue() : 0L;
+            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(orderCount, patientCount,
+                    pendingResultCount, pendingValidationCount, testCount);
+        } catch (Exception e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in getWorkflowSummary", e);
+        }
+    }
 }

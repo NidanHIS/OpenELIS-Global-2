@@ -837,4 +837,12 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     public java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds) {
         return baseObjectDAO.getAnalysisCountBySampleIds(sampleIds);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AnalysisService.WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId,
+            String techAcceptanceStatusId, Timestamp dateFrom, Timestamp dateTo) {
+        return baseObjectDAO.getWorkflowSummary(statusIds, notStartedStatusId, techAcceptanceStatusId, dateFrom,
+                dateTo);
+    }
 }

@@ -158,8 +158,47 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
       prev.pageSize === pageSize ? prev : { ...prev, pageSize },
     );
   }, []);
-  const [leftPage, setLeftPage] = useState(1);
-  const [leftPageSize, setLeftPageSize] = useState(10);
+  const [leftQuery, setLeftQuery] = useState<{
+    view: PanelView;
+    page: number;
+    pageSize: number;
+    search: string;
+  }>(() => {
+    let initialView: PanelView = "ACTIVE";
+    try {
+      const stored = localStorage.getItem("dashboard_left_panel");
+      if (stored === "ACTIVE" || stored === "BACKLOG") {
+        initialView = stored;
+      }
+    } catch {
+      initialView = "ACTIVE";
+    }
+    return { view: initialView, page: 1, pageSize: 10, search: "" };
+  });
+  const leftPanelView = leftQuery.view;
+  const leftPage = leftQuery.page;
+  const leftPageSize = leftQuery.pageSize;
+  const debouncedLeftSearch = leftQuery.search;
+  const setLeftPanelView = useCallback((view: PanelView) => {
+    setLeftQuery((prev) =>
+      prev.view === view && prev.page === 1 ? prev : { ...prev, view, page: 1 },
+    );
+  }, []);
+  const setLeftPage = useCallback((page: number) => {
+    setLeftQuery((prev) => (prev.page === page ? prev : { ...prev, page }));
+  }, []);
+  const setLeftPageSize = useCallback((pageSize: number) => {
+    setLeftQuery((prev) =>
+      prev.pageSize === pageSize ? prev : { ...prev, pageSize },
+    );
+  }, []);
+  const [workflowSummary, setWorkflowSummary] = useState<{
+    orderCount: number;
+    patientCount: number;
+    pendingResultCount: number;
+    pendingValidationCount: number;
+    testCount: number;
+  } | null>(null);
   const [nextPage, setNextPage] = useState(null);
   const [previousPage, setPreviousPage] = useState(null);
   const [pagination, setPagination] = useState(false);
@@ -198,14 +237,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
   const rightSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const [leftPanelView, setLeftPanelView] = useState<PanelView>(() => {
-    try {
-      const stored = localStorage.getItem("dashboard_left_panel");
-      return (stored as PanelView) || "ACTIVE";
-    } catch {
-      return "ACTIVE";
-    }
-  });
   const [dashboardTab, setDashboardTab] = useState<"LEFT" | "RIGHT">(() => {
     try {
       const stored = localStorage.getItem("dashboard_tab");
@@ -296,13 +327,16 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
     }
   }, [counts.ordersInProgress]);
 
+  // Single lifecycle effect managing componentMounted.
   useEffect(() => {
-    getFromOpenElisServer("/rest/home-dashboard/metrics", loadCount);
-    // Initial left-panel load: today's orders, page 1, pageSize 10
-    fetchIncomingOrdersPage(1, leftPageSize, leftPanelView, leftSearch);
+    componentMounted.current = true;
     return () => {
       componentMounted.current = false;
     };
+  }, []);
+
+  useEffect(() => {
+    getFromOpenElisServer("/rest/home-dashboard/metrics", loadCount);
   }, []);
 
   useEffect(() => {
@@ -327,16 +361,10 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
         loadData(res, false, seq),
       );
     }
-    return () => {
-      componentMounted.current = false;
-    };
   }, [selectedTile]);
 
   useEffect(() => {
     getFromOpenElisServer("/rest/user-test-sections/ALL", fetchTestSections);
-    return () => {
-      componentMounted.current = false;
-    };
   }, []);
 
   const prevSelectedTileTypeRef = useRef<MetricType | null>(null);
@@ -349,21 +377,45 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
       setRightSearch("");
       setLeftSearch("");
       setRightQuery((prev) => ({ ...prev, page: 1, search: "" }));
-      setLeftPage(1);
+      setLeftQuery((prev) => ({ ...prev, page: 1, search: "" }));
       patientNameCache.current = {};
     }
     prevSelectedTileTypeRef.current = currentType;
   }, [selectedTile?.type]);
 
+  // Debounce leftSearch by 350ms; update search + reset page to 1 in one state update.
   useEffect(() => {
-    setLeftPage(1);
-  }, [leftSearch, leftPanelView]);
+    if (leftSearchDebounceRef.current) {
+      clearTimeout(leftSearchDebounceRef.current);
+    }
+    leftSearchDebounceRef.current = setTimeout(() => {
+      setLeftQuery((prev) =>
+        prev.search === leftSearch
+          ? prev
+          : { ...prev, search: leftSearch, page: 1 },
+      );
+    }, 350);
+    return () => {
+      if (leftSearchDebounceRef.current) {
+        clearTimeout(leftSearchDebounceRef.current);
+      }
+    };
+  }, [leftSearch]);
 
-  // ── REACTIVE LEFT PANEL FETCH ─────────────────────────────────────────────────
-  // Fires whenever page, pageSize, or view changes — immediate re-fetch.
+  // Single reactive left-panel fetch.
   useEffect(() => {
-    fetchIncomingOrdersPage(leftPage, leftPageSize, leftPanelView, leftSearch);
-  }, [leftPage, leftPageSize, leftPanelView]);
+    const controller = new AbortController();
+    fetchIncomingOrdersPage(
+      leftPage,
+      leftPageSize,
+      leftPanelView,
+      debouncedLeftSearch,
+      controller.signal,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [leftPanelView, leftPage, leftPageSize, debouncedLeftSearch]);
 
   // Debounce rightSearch by 350ms; update search + reset page to 1 in one state update.
   useEffect(() => {
@@ -416,23 +468,41 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
     debouncedRightSearch,
   ]);
 
-  // Search is debounced: wait 350ms after the user stops typing before fetching.
-  // This avoids hammering the backend on every keystroke.
+  // Fetch full-dataset KPI summary for split-layout tiles on tile open or Today/Backlog change.
   useEffect(() => {
-    if (leftSearchDebounceRef.current) {
-      clearTimeout(leftSearchDebounceRef.current);
-    }
-    leftSearchDebounceRef.current = setTimeout(() => {
-      // Reset to page 1 whenever search term changes, then fetch
-      setLeftPage(1);
-      fetchIncomingOrdersPage(1, leftPageSize, leftPanelView, leftSearch);
-    }, 350);
+    if (!selectedTile || !isSplitLayout(selectedTile.type)) return;
+    const controller = new AbortController();
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const param =
+      rightPanelView === "ACTIVE"
+        ? `dateFrom=${todayIso}`
+        : `dateTo=${todayIso}`;
+
+    getFromOpenElisServerV2(
+      `/rest/home-dashboard/workflow-summary?${param}`,
+      controller.signal,
+    )
+      .then((res: any) => {
+        if (!controller.signal.aborted && componentMounted.current && res) {
+          setWorkflowSummary({
+            orderCount: Number(res.orderCount) || 0,
+            patientCount: Number(res.patientCount) || 0,
+            pendingResultCount: Number(res.pendingResultCount) || 0,
+            pendingValidationCount: Number(res.pendingValidationCount) || 0,
+            testCount: Number(res.testCount) || 0,
+          });
+        }
+      })
+      .catch(() => {
+        // ignore abort/network error
+      });
+
     return () => {
-      if (leftSearchDebounceRef.current) {
-        clearTimeout(leftSearchDebounceRef.current);
-      }
+      controller.abort();
     };
-  }, [leftSearch]);
+  }, [selectedTile?.type, rightPanelView]);
 
   const fetchTestSections = (res) => {
     setTestSections(res);
@@ -487,6 +557,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
     pageSize: number,
     panelView: PanelView,
     searchTerm: string,
+    signal: AbortSignal | null = null,
   ) => {
     if (!componentMounted.current) return;
 
@@ -509,55 +580,65 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
       params.set("dateTo", todayIso);
     }
 
-    if (searchTerm && searchTerm.trim()) {
-      params.set("search", searchTerm.trim());
+    const trimmedSearch = searchTerm ? searchTerm.trim() : "";
+    if (trimmedSearch) {
+      params.set("search", trimmedSearch);
     }
 
     const url = `/rest/incoming-orders/paged?${params.toString()}`;
 
-    getFromOpenElisServerV2(url).then((res: any) => {
-      if (!componentMounted.current || seq !== leftFetchSeq.current) return;
+    getFromOpenElisServerV2(url, signal)
+      .then((res: any) => {
+        if (
+          signal?.aborted ||
+          !componentMounted.current ||
+          seq !== leftFetchSeq.current
+        )
+          return;
 
-      const raw: any[] = Array.isArray(res?.items) ? res.items : [];
-      const list = raw.map((item: any) => {
-        const rawName = String(item.patientName ?? "").trim();
-        const formattedPatientName = rawName.includes(",")
-          ? rawName
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean)
-              .reverse()
-              .join(" ")
-          : rawName;
-        return {
-          ...item,
-          patientName: formattedPatientName,
-          id: item.externalOrderNumber,
-          received: item.receivedTimestamp
-            ? new Date(item.receivedTimestamp).toLocaleString([], {
-                year: "numeric",
-                month: "short",
-                day: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            : "—",
-          tests: item.testCount != null ? String(item.testCount) : "—",
-          source: item.source ?? "—",
-        };
+        const raw: any[] = Array.isArray(res?.items) ? res.items : [];
+        const list = raw.map((item: any) => {
+          const rawName = String(item.patientName ?? "").trim();
+          const formattedPatientName = rawName.includes(",")
+            ? rawName
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .reverse()
+                .join(" ")
+            : rawName;
+          return {
+            ...item,
+            patientName: formattedPatientName,
+            id: item.externalOrderNumber,
+            received: item.receivedTimestamp
+              ? new Date(item.receivedTimestamp).toLocaleString([], {
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : "—",
+            tests: item.testCount != null ? String(item.testCount) : "—",
+            source: item.source ?? "—",
+          };
+        });
+
+        setIncomingOrdersData(list);
+        setLeftTotalCount(res?.totalCount ?? 0);
+        setLeftTotalPages(res?.totalPages ?? 0);
+        // Only update tile count when viewing unfiltered ACTIVE (Today) orders
+        if (panelView === "ACTIVE" && !trimmedSearch) {
+          setCounts((prev) => ({
+            ...prev,
+            samplesToCollect: res?.totalCount ?? 0,
+          }));
+        }
+      })
+      .catch(() => {
+        // ignore abort/network error
       });
-
-      setIncomingOrdersData(list);
-      setLeftTotalCount(res?.totalCount ?? 0);
-      setLeftTotalPages(res?.totalPages ?? 0);
-      // Update the tile count with the server's total for the active view
-      if (panelView === "ACTIVE") {
-        setCounts((prev) => ({
-          ...prev,
-          samplesToCollect: res?.totalCount ?? 0,
-        }));
-      }
-    });
   };
 
   const hasPendingValidationField = (items = []) =>
@@ -1179,16 +1260,27 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
         .size,
     [backlogTableData],
   );
+  const isSplitView = isSplitLayout(selectedTile?.type);
   const leftBacklogSummaryCards = [
-    { label: "Backlog Orders", value: leftBacklogOrderCount, color: "#5f7fa3" },
+    {
+      label: "Backlog Orders",
+      value: isSplitView
+        ? (workflowSummary?.orderCount ?? 0)
+        : leftBacklogOrderCount,
+      color: "#5f7fa3",
+    },
     {
       label: "Patients in Backlog",
-      value: leftBacklogPatientCount,
+      value: isSplitView
+        ? (workflowSummary?.patientCount ?? 0)
+        : leftBacklogPatientCount,
       color: "#6c8b74",
     },
     {
       label: "Total Backlog Items",
-      value: leftBacklogOrderCount,
+      value: isSplitView
+        ? (workflowSummary?.orderCount ?? 0)
+        : leftBacklogOrderCount,
       color: "#7f7b96",
     },
   ];
@@ -1196,29 +1288,39 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
   const summaryCards = [
     {
       label: intl.formatMessage({ id: "dashboard.in.progress.subtitle.label" }),
-      value: workflowPendingResultCount,
+      value: isSplitView
+        ? (workflowSummary?.pendingResultCount ?? 0)
+        : workflowPendingResultCount,
       color: "#5f7fa3",
     },
     {
       label: intl.formatMessage({
         id: "dashboard.workflow.awaitingValidation",
       }),
-      value: workflowPendingValidationCount,
+      value: isSplitView
+        ? (workflowSummary?.pendingValidationCount ?? 0)
+        : workflowPendingValidationCount,
       color: "#5b8a8b",
     },
     {
       label: intl.formatMessage({ id: "dashboard.table.total" }),
-      value: workflowTestCount,
+      value: isSplitView
+        ? (workflowSummary?.testCount ?? 0)
+        : workflowTestCount,
       color: "#6d88a8",
     },
     {
       label: intl.formatMessage({ id: "dashboard.workflow.totalOrders" }),
-      value: workflowOrderCount,
+      value: isSplitView
+        ? (workflowSummary?.orderCount ?? 0)
+        : workflowOrderCount,
       color: "#7f7b96",
     },
     {
       label: intl.formatMessage({ id: "dashboard.workflow.totalPatients" }),
-      value: workflowPatientCount,
+      value: isSplitView
+        ? (workflowSummary?.patientCount ?? 0)
+        : workflowPatientCount,
       color: "#6c8b74",
     },
     {
@@ -1607,6 +1709,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
             <ClickableTile
               key={index}
               className="dashboard-tile"
+              title={
+                usesInProgressView(tile.type)
+                  ? intl.formatMessage({ id: "dashboard.in.progress.tooltip" })
+                  : undefined
+              }
               onClick={() => handleMaximizeClick(tile)}
             >
               <h3 className="tile-title">{tile.title}</h3>
@@ -1879,8 +1986,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                           </DataTable>
                           <Pagination
                             onChange={({ page: p, pageSize: ps }) => {
-                              setLeftPage(p);
-                              setLeftPageSize(ps);
+                              setLeftQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
                             }}
                             page={leftPage}
                             pageSize={leftPageSize}
@@ -2050,8 +2160,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                           </DataTable>
                           <Pagination
                             onChange={({ page: p, pageSize: ps }) => {
-                              setLeftPage(p);
-                              setLeftPageSize(ps);
+                              setLeftQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
                             }}
                             page={leftPage}
                             pageSize={leftPageSize}

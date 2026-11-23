@@ -160,4 +160,19 @@ public class PatientDashBoardProviderTest {
         verify(analysisService).getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(2), eq(10),
                 eq("ram sharma"), eq(expectedFrom), eq(null));
     }
+
+    @Test
+    public void getWorkflowSummary_delegatesWithParsedDateBounds() {
+        java.sql.Timestamp expectedTo = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
+        AnalysisService.WorkflowSummary expected = new AnalysisService.WorkflowSummary(25L, 20L, 10L, 5L, 60L);
+        when(analysisService.getWorkflowSummary(eq(Arrays.asList("4", "13", "6")), eq("4"), eq("13"), eq(null),
+                eq(expectedTo))).thenReturn(expected);
+
+        ResponseEntity<AnalysisService.WorkflowSummary> resp = provider.getWorkflowSummary(null, "2026-11-23");
+
+        assertEquals(200, resp.getStatusCode().value());
+        assertEquals(25L, resp.getBody().getOrderCount());
+        assertEquals(20L, resp.getBody().getPatientCount());
+        assertEquals(60L, resp.getBody().getTestCount());
+    }
 }

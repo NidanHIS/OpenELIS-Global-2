@@ -308,4 +308,8 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
             throws LIMSRuntimeException;
 
     java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds) throws LIMSRuntimeException;
+
+    org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(List<String> statusIds,
+            String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom, Timestamp dateTo)
+            throws LIMSRuntimeException;
 }
