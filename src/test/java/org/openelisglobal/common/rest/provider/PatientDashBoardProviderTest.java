@@ -47,6 +47,9 @@ public class PatientDashBoardProviderTest {
     @Mock
     private PatientService patientService;
 
+    @Mock
+    private org.openelisglobal.dataexchange.service.order.ElectronicOrderService electronicOrderService;
+
     private PatientDashBoardProvider provider;
 
     @Before
@@ -56,10 +59,20 @@ public class PatientDashBoardProviderTest {
         ReflectionTestUtils.setField(provider, "iStatusService", statusService);
         ReflectionTestUtils.setField(provider, "sampleHumanService", sampleHumanService);
         ReflectionTestUtils.setField(provider, "patientService", patientService);
+        ReflectionTestUtils.setField(provider, "electronicOrderService", electronicOrderService);
 
         when(statusService.getStatusID(AnalysisStatus.NotStarted)).thenReturn("4");
         when(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance)).thenReturn("13");
         when(statusService.getStatusID(AnalysisStatus.Finalized)).thenReturn("6");
+        org.mockito.Mockito.lenient().when(statusService.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("9");
+        org.mockito.Mockito.lenient()
+                .when(statusService
+                        .getStatusID(org.openelisglobal.common.services.StatusService.ExternalOrderStatus.Entered))
+                .thenReturn("1");
+        org.mockito.Mockito.lenient()
+                .when(statusService.getStatusID(
+                        org.openelisglobal.common.services.StatusService.ExternalOrderStatus.NonConforming))
+                .thenReturn("2");
     }
 
     private Analysis makeAnalysis(String analysisId, String sampleId, String accession, String statusId) {
@@ -174,5 +187,33 @@ public class PatientDashBoardProviderTest {
         assertEquals(25L, resp.getBody().getOrderCount());
         assertEquals(20L, resp.getBody().getPatientCount());
         assertEquals(60L, resp.getBody().getTestCount());
+    }
+
+    @Test
+    public void getDasBoardTiles_nullReleasedDate_doesNotThrowAndFetchesFinalizedOnce() {
+        Analysis missingReleased = makeAnalysis("1", "100", "ACC-1", "6");
+        ReflectionTestUtils.setField(missingReleased, "startedDate", java.sql.Date.valueOf("2026-11-20"));
+        ReflectionTestUtils.setField(missingReleased, "releasedDate", null);
+
+        Analysis validDelayed = makeAnalysis("2", "200", "ACC-2", "6");
+        ReflectionTestUtils.setField(validDelayed, "startedDate", java.sql.Date.valueOf("2026-11-18"));
+        ReflectionTestUtils.setField(validDelayed, "releasedDate", java.sql.Date.valueOf("2026-11-23")); // 120 hours (>
+                                                                                                         // 96)
+
+        when(analysisService.getAnalysesCompletedOnByStatusId(any(java.sql.Date.class), eq("6")))
+                .thenReturn(Arrays.asList(missingReleased, validDelayed));
+        when(analysisService.patientReportHasBeenDone(missingReleased)).thenReturn(false);
+        when(analysisService.patientReportHasBeenDone(validDelayed)).thenReturn(true);
+
+        org.openelisglobal.common.rest.provider.bean.homedashboard.DashBoardMetrics metrics = provider
+                .getDasBoardTiles();
+
+        assertEquals(120.0, metrics.getAverageTurnAroudTime(), 0.01);
+        assertEquals(Integer.valueOf(1), metrics.getDelayedTurnAround());
+        assertEquals(Integer.valueOf(1), metrics.getUnPritendResults());
+        // Must fetch finalized-today exactly once across unprinted, avg TAT, and
+        // delayed TAT
+        verify(analysisService, org.mockito.Mockito.times(1)).getAnalysesCompletedOnByStatusId(any(java.sql.Date.class),
+                eq("6"));
     }
 }

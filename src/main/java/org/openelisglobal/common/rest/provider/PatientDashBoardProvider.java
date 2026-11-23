@@ -91,13 +91,20 @@ public class PatientDashBoardProvider {
     private double calculateAverageReceptionToValidationTime() {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
+        return calculateAverageReceptionToValidationTime(analyses);
+    }
 
+    private double calculateAverageReceptionToValidationTime(List<Analysis> analyses) {
+        if (analyses == null || analyses.isEmpty()) {
+            return 0.0;
+        }
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getStartedDate() == null || analysis.getReleasedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getStartedDate().toLocalDate();
             LocalDate localEndDate = analysis.getReleasedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             hours.add(hoursDiff);
         });
@@ -117,12 +124,16 @@ public class PatientDashBoardProvider {
         List<Analysis> analyses = analysisService
                 .getAnalysesResultEnteredOnExcludedByStatusId(DateUtil.getNowAsSqlDate(), statusIdSet);
 
+        if (analyses == null || analyses.isEmpty()) {
+            return 0.0;
+        }
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getStartedDate() == null || analysis.getCompletedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getStartedDate().toLocalDate();
             LocalDate localEndDate = analysis.getCompletedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             hours.add(hoursDiff);
         });
@@ -140,12 +151,16 @@ public class PatientDashBoardProvider {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
 
+        if (analyses == null || analyses.isEmpty()) {
+            return 0.0;
+        }
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getCompletedDate() == null || analysis.getReleasedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getCompletedDate().toLocalDate();
             LocalDate localEndDate = analysis.getReleasedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             hours.add(hoursDiff);
         });
@@ -162,13 +177,20 @@ public class PatientDashBoardProvider {
     private List<Analysis> analysesWithDelayedTurnAroundTime() {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
+        return analysesWithDelayedTurnAroundTime(analyses);
+    }
 
+    private List<Analysis> analysesWithDelayedTurnAroundTime(List<Analysis> analyses) {
         List<Analysis> delayedAnalyses = new ArrayList<>();
+        if (analyses == null || analyses.isEmpty()) {
+            return delayedAnalyses;
+        }
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getStartedDate() == null || analysis.getReleasedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getStartedDate().toLocalDate();
             LocalDate localEndDate = analysis.getReleasedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             if (hoursDiff > 96) {
                 delayedAnalyses.add(analysis);
@@ -180,13 +202,16 @@ public class PatientDashBoardProvider {
     private List<Analysis> unprintedResults() {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
+        return unprintedResults(analyses);
+    }
 
+    private List<Analysis> unprintedResults(List<Analysis> analyses) {
         List<Analysis> unprintedAnalyses = new ArrayList<>();
         if (analyses == null) {
             return unprintedAnalyses;
         }
         analyses.forEach(a -> {
-            if (!analysisService.patientReportHasBeenDone(a)) {
+            if (a != null && !analysisService.patientReportHasBeenDone(a)) {
                 unprintedAnalyses.add(a);
             }
         });
@@ -403,10 +428,9 @@ public class PatientDashBoardProvider {
     public DashBoardMetrics getDasBoardTiles() {
 
         DashBoardMetrics metrics = new DashBoardMetrics();
-        java.sql.Timestamp startTimestamp = DateUtil
-                .convertStringDateStringTimeToTimestamp(DateUtil.getCurrentDateAsText(), "00:00:00.0");
-        java.sql.Timestamp endTimestamp = DateUtil
-                .convertStringDateStringTimeToTimestamp(DateUtil.getCurrentDateAsText(), "23:59:59");
+        java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
+        List<Analysis> finalizedToday = analysisService.getAnalysesCompletedOnByStatusId(today,
+                iStatusService.getStatusID(AnalysisStatus.Finalized));
         DashBoardTile.TileType.stream().forEach(type -> {
             List<Integer> statusIdList;
             Set<Integer> statusIdSet;
@@ -424,31 +448,31 @@ public class PatientDashBoardProvider {
             case ORDERS_COMPLETED_TODAY:
                 statusIdList = new ArrayList<>();
                 statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
-                metrics.setOrdersCompletedToday(analysisService
-                        .getCountOfAnalysisCompletedOnByStatusId(DateUtil.getNowAsSqlDate(), statusIdList));
+                metrics.setOrdersCompletedToday(
+                        analysisService.getCountOfAnalysisCompletedOnByStatusId(today, statusIdList));
                 break;
             case ORDERS_PATIALLY_COMPLETED_TODAY:
                 statusIdSet = new HashSet<>();
                 statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
                 statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
-                metrics.setPatiallyCompletedToday(analysisService
-                        .getCountOfAnalysisStartedOnExcludedByStatusId(DateUtil.getNowAsSqlDate(), statusIdSet));
+                metrics.setPatiallyCompletedToday(
+                        analysisService.getCountOfAnalysisStartedOnExcludedByStatusId(today, statusIdSet));
                 break;
 
             case ORDERS_ENTERED_BY_USER_TODAY:
                 statusIdSet = new HashSet<>();
                 statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                metrics.setOrderEnterdByUserToday(analysisService
-                        .getCountOfAnalysisStartedOnExcludedByStatusId(DateUtil.getNowAsSqlDate(), statusIdSet));
+                metrics.setOrderEnterdByUserToday(
+                        analysisService.getCountOfAnalysisStartedOnExcludedByStatusId(today, statusIdSet));
                 break;
             case ORDERS_REJECTED_TODAY:
                 statusIdList = new ArrayList<>();
                 statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                metrics.setOrdersRejectedToday(analysisService
-                        .getCountOfAnalysisStartedOnByStatusId(DateUtil.getNowAsSqlDate(), statusIdList));
+                metrics.setOrdersRejectedToday(
+                        analysisService.getCountOfAnalysisStartedOnByStatusId(today, statusIdList));
                 break;
             case UN_PRINTED_RESULTS:
-                metrics.setUnPritendResults(unprintedResults().size());
+                metrics.setUnPritendResults(unprintedResults(finalizedToday).size());
                 break;
             case INCOMING_ORDERS:
                 List<Integer> estausIds = new ArrayList<>();
@@ -457,10 +481,10 @@ public class PatientDashBoardProvider {
                 metrics.setIncomigOrders(electronicOrderService.getCountOfElectronicOrdersByStatusList(estausIds));
                 break;
             case AVERAGE_TURN_AROUND_TIME:
-                metrics.setAverageTurnAroudTime(calculateAverageReceptionToValidationTime());
+                metrics.setAverageTurnAroudTime(calculateAverageReceptionToValidationTime(finalizedToday));
                 break;
             case DELAYED_TURN_AROUND:
-                metrics.setDelayedTurnAround(analysesWithDelayedTurnAroundTime().size());
+                metrics.setDelayedTurnAround(analysesWithDelayedTurnAroundTime(finalizedToday).size());
                 break;
             default:
                 break;
