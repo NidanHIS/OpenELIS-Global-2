@@ -1854,8 +1854,12 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                         labelText=""
                         placeholder={
                           leftPanelView === "ACTIVE"
-                            ? "Search by patient name or source..."
-                            : "Search backlog..."
+                            ? intl.formatMessage({
+                                id: "dashboard.incoming.search.placeholder",
+                              })
+                            : intl.formatMessage({
+                                id: "dashboard.incoming.search.backlogPlaceholder",
+                              })
                         }
                         value={leftSearch}
                         onChange={(e) => setLeftSearch(e.target.value)}

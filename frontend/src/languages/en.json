@@ -1031,6 +1031,8 @@
   "dashboard.in.progress.label": "In Progress",
   "dashboard.in.progress.subtitle.label": "Pending Results",
   "dashboard.in.progress.tooltip": "Counts individual pending tests (not orders)",
+  "dashboard.incoming.search.placeholder": "Search by patient name, ID, or order number...",
+  "dashboard.incoming.search.backlogPlaceholder": "Search backlog by patient name, ID, or order number...",
   "dashboard.orders.subtitle.label": "Total Orders Completed Today",
   "dashboard.partially.completed..subtitle.label": "Total Orders Completed Today",
   "dashboard.partially.completed.label": "Partially Completed Today",
