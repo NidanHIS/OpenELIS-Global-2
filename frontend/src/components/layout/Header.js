@@ -681,7 +681,7 @@ function OEHeader({
                 Hidden on mobile via CSS; mobile uses the search icon toggle below. */}
             {userSessionDetails.authenticated && (
               <div className="search-bar-header-slot">
-                <SearchBar />
+                <SearchBar id="searchItem-desktop" autoFocus={false} />
               </div>
             )}
             <HeaderGlobalBar style={{ flex: "0 0 auto" }}>
@@ -776,7 +776,7 @@ function OEHeader({
             </HeaderGlobalBar>
             {userSessionDetails.authenticated && searchBar && (
               <div className="search-bar-mobile-overlay">
-                <SearchBar />
+                <SearchBar id="searchItem-mobile" autoFocus={true} />
               </div>
             )}
             <HeaderPanel

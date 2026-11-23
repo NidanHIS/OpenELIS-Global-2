@@ -66,6 +66,63 @@ public class DBSearchResultsServiceImpl implements SearchResultsService {
         return results;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public QuickSearchResult quickSearch(String query, int limit) {
+        if (query == null) {
+            return new QuickSearchResult(java.util.Collections.emptyList(), false);
+        }
+        String trimmed = query.trim();
+        if (trimmed.length() < 2) {
+            return new QuickSearchResult(java.util.Collections.emptyList(), false);
+        }
+        int clampedLimit = Math.max(1, Math.min(50, limit));
+
+        List<PatientSearchResults> raw = searchResultsDAO.quickSearch(trimmed, clampedLimit + 1);
+        if (raw == null || raw.isEmpty()) {
+            return new QuickSearchResult(java.util.Collections.emptyList(), false);
+        }
+
+        boolean hasMore = raw.size() > clampedLimit;
+        List<PatientSearchResults> page = hasMore ? new ArrayList<>(raw.subList(0, clampedLimit)) : raw;
+
+        List<String> returnedIds = new ArrayList<>();
+        for (PatientSearchResults r : page) {
+            if (r != null && !GenericValidator.isBlankOrNull(r.getPatientID())) {
+                returnedIds.add(r.getPatientID());
+            }
+        }
+
+        java.util.Map<String, String> mergedInto = searchResultsDAO.getMergedIntoPatientIds(returnedIds);
+        java.util.Map<String, PatientSearchResults> primaries = java.util.Collections.emptyMap();
+        if (mergedInto != null && !mergedInto.isEmpty()) {
+            List<String> primaryIds = new ArrayList<>(new java.util.LinkedHashSet<>(mergedInto.values()));
+            primaries = searchResultsDAO.getSearchResultsByPatientIds(primaryIds);
+        }
+
+        List<PatientSearchResults> processed = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
+        for (PatientSearchResults r : page) {
+            if (r == null || GenericValidator.isBlankOrNull(r.getPatientID())) {
+                continue;
+            }
+            String pid = r.getPatientID();
+            String primaryId = mergedInto != null ? mergedInto.get(pid) : null;
+            if (primaryId != null) {
+                if (seenIds.add(primaryId)) {
+                    PatientSearchResults primary = primaries.get(primaryId);
+                    if (primary != null) {
+                        processed.add(primary);
+                    }
+                }
+            } else if (seenIds.add(pid)) {
+                processed.add(r);
+            }
+        }
+
+        return new QuickSearchResult(processed, hasMore);
+    }
+
     /**
      * FR-015: Redirects merged patients to their primary patient in search results.
      * When a search returns a merged patient, replace it with the primary patient's

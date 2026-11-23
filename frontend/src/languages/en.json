@@ -2591,6 +2591,8 @@
   "patient.female": "Female",
   "patient.first.name": "First Name",
   "patient.gender": "Gender",
+  "patient.gender.unknown": "Unknown",
+  "search.quick.refineHint": "Showing first {count} — refine your search",
   "patient.id": "Patient Id",
   "patient.information.age": "Enter Age",
   "patient.information.days": "Enter Days",
