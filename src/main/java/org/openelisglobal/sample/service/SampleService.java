@@ -137,14 +137,4 @@ public interface SampleService extends BaseObjectService<Sample, String> {
      * miss/error. Caller orders by key recency.
      */
     List<Sample> findAutoSamplesByStoredNumbers(List<String> storedNumbers);
-
-    /**
-     * Generates the next AUTO sample number via DailySampleNumberValidator. Returns
-     * the number in stored format (YYMMDDxxxx). Caller is responsible for setting
-     * sampleNumberType = "AUTO" on the entity.
-     *
-     * @param sample the Sample entity being created (used for context if needed)
-     * @return stored-format sample number string, or null on error
-     */
-    String generateSampleNumber(Sample sample);
 }

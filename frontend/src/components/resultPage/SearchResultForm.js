@@ -1212,7 +1212,8 @@ export function SearchResults(props) {
                     color: "#0f62fe",
                   }}
                 >
-                  Sample Number: {displaySampleNumber(row.sampleNumber)}
+                  <FormattedMessage id="sample.number.label" />:{" "}
+                  {displaySampleNumber(row.sampleNumber)}
                 </div>
               )}
               {row.isEqaSample && <EQABadge priority={row.eqaPriority} />}

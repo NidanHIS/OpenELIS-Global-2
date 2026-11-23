@@ -77,8 +77,9 @@ public class Sample extends EnumValueItemImpl implements NoteObject {
     private String nidanVisitType;
 
     /**
-     * NIDAN daily sample identifier. Stored as YYMMDDxxxx (10 digits). Displayed as
-     * xxxx (4 digits). Null when unused.
+     * NIDAN daily sample identifier. AUTO: stored as YYMMDDxxxx (10 digits),
+     * displayed as xxxx (4 digits). MANUAL: exactly 5 digits, stored verbatim. Null
+     * when unused.
      */
     private String sampleNumber;
 

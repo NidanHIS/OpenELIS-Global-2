@@ -93,13 +93,14 @@ services:
       - key_trust-store-volume:/etc/openelis-global
     environment:
       - SPRING_PROFILES_ACTIVE=dev
-      - LOGGING_LEVEL_ORG_ITECH=DEBUG
+      - LOGGING_LEVEL_ORG_ITECH=${OE_BRIDGE_LOG_LEVEL:-INFO}
       # Where OpenELIS receives ASTM messages
       - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_URI=https://oe.openelis.org:8443/OpenELIS-Global/analyzer
-      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_USERNAME=admin
-      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_PASSWORD=adminADMIN!
-      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_INSECURE_TLS=true
-      - JDK_JAVA_OPTIONS=-Djdk.internal.httpclient.disableHostnameVerification=true
+      # Credentials and TLS come from .env (see .env.example) — never commit them here
+      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_USERNAME=${OE_BRIDGE_USERNAME:?set OE_BRIDGE_USERNAME in .env}
+      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_PASSWORD=${OE_BRIDGE_PASSWORD:?set OE_BRIDGE_PASSWORD in .env}
+      - ORG_ITECH_AHB_FORWARD_HTTP_SERVER_INSECURE_TLS=${OE_BRIDGE_INSECURE_TLS:-false}
+      - JDK_JAVA_OPTIONS=${OE_BRIDGE_JDK_JAVA_OPTIONS:-}
       # Port this bridge listens on for incoming ASTM from the analyzer
       - ORG_ITECH_AHB_LISTEN_ASTM_SERVER_PORT=12001
       # Physical analyzer IP and port — update this to match the real machine

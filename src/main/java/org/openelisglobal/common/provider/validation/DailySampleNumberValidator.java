@@ -6,6 +6,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
 import org.openelisglobal.common.service.AccessionService;
 import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.util.SampleNumberUtil;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.stereotype.Component;
 
@@ -21,10 +22,13 @@ import org.springframework.stereotype.Component;
  * {@code accession_number_info} is {@code yyMMdd} (one row per calendar day).
  *
  * <p>
- * Manual user entries bypass this class entirely and are stored verbatim.
+ * Manual entries are exactly 5 digits and stored verbatim; they are validated
+ * here but never generated.
  */
 @Component
 public class DailySampleNumberValidator implements IAccessionNumberGenerator, IAccessionNumberValidator {
+
+    private static final long MAX_DAILY_SEQUENCE = 9999;
 
     private volatile AccessionService accessionService;
 
@@ -70,6 +74,13 @@ public class DailySampleNumberValidator implements IAccessionNumberGenerator, IA
                         AccessionFormat.DAILY_SAMPLE_NUMBER);
             }
 
+            // A 5th digit would make the display number look like a manual entry and
+            // break YYMMDDxxxx; refuse instead of overflowing.
+            if (nextSeq > MAX_DAILY_SEQUENCE) {
+                LogEvent.logError(this.getClass().getSimpleName(), "getNextAccessionNumber",
+                        "daily sample number sequence exhausted for " + sequenceKey);
+                return null;
+            }
             return String.format("%s%04d", sequenceKey, nextSeq);
 
         } catch (Exception e) {
@@ -87,7 +98,9 @@ public class DailySampleNumberValidator implements IAccessionNumberGenerator, IA
 
     /**
      * Validates format and uniqueness. Accepts stored AUTO (10 digits), display
-     * AUTO (4 digits), or alphanumeric manual (1–20 chars).
+     * AUTO (4 digits), or manual (exactly 5 digits). Whether the shape matches the
+     * declared AUTO/MANUAL type is checked by
+     * {@link org.openelisglobal.sample.util.SampleNumberUtil#isValidForType}.
      */
     @Override
     public ValidationResults checkAccessionNumberValidity(String sampleNumber, String recordType, String isRequired,
@@ -103,35 +116,17 @@ public class DailySampleNumberValidator implements IAccessionNumberGenerator, IA
     }
 
     /**
-     * Validates the format of a sample number.
-     * <ul>
-     * <li>Blocks SQL injection / dangerous characters.</li>
-     * <li>Accepts 10-digit stored AUTO format (YYMMDDxxxx).</li>
-     * <li>Accepts 4-digit display format (xxxx).</li>
-     * <li>Accepts alphanumeric manual entry: {@code [A-Za-z0-9]{1,20}}.</li>
-     * </ul>
+     * Validates the format of a sample number: 10-digit stored AUTO
+     * ({@code YYMMDDxxxx}), 4-digit display AUTO ({@code xxxx}) or 5-digit manual.
+     * Digits only, so no other characters can pass.
      */
     @Override
     public ValidationResults validFormat(String sampleNumber, boolean checkDate) throws IllegalArgumentException {
-        if (sampleNumber == null || sampleNumber.trim().isEmpty()) {
-            return ValidationResults.FORMAT_FAIL;
+        if (SampleNumberUtil.isStoredAutoFormat(sampleNumber) || SampleNumberUtil.isDisplayFormat(sampleNumber)
+                || SampleNumberUtil.isManualFormat(sampleNumber)) {
+            return ValidationResults.SUCCESS;
         }
-        String s = sampleNumber.trim();
-        // Block dangerous characters
-        if (s.matches(".*['\"><\\[\\](){};:/?!@#$%^&+=].*")) {
-            return ValidationResults.FORMAT_FAIL;
-        }
-        // Accept 10-digit stored AUTO format
-        boolean isStoredAuto = s.matches("^\\d{10}$");
-        // Accept 6-digit display format
-        boolean isDisplayAuto = s.matches("^\\d{4}$");
-        // Accept alphanumeric manual: letters and digits only, 1-20 chars
-        boolean isManual = s.matches("^[A-Za-z0-9]{1,20}$");
-
-        if (!isStoredAuto && !isDisplayAuto && !isManual) {
-            return ValidationResults.FORMAT_FAIL;
-        }
-        return ValidationResults.SUCCESS;
+        return ValidationResults.FORMAT_FAIL;
     }
 
     @Override
@@ -158,7 +153,7 @@ public class DailySampleNumberValidator implements IAccessionNumberGenerator, IA
 
     @Override
     public String getInvalidFormatMessage(ValidationResults results) {
-        return "Invalid sample number. Use 4 digits (e.g. 0001) or alphanumeric only, max 20 chars.";
+        return "Invalid sample number. Generated numbers are 4 digits (e.g. 0001); manual numbers must be exactly 5 digits (e.g. 00001).";
     }
 
     @Override

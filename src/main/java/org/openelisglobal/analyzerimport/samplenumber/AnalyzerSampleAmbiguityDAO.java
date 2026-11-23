@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.List;
 import org.openelisglobal.common.dao.BaseDAO;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
+import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.common.log.LogEvent;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,6 +13,8 @@ interface AnalyzerSampleAmbiguityDAO extends BaseDAO<AnalyzerSampleAmbiguity, In
     List<AnalyzerSampleAmbiguity> findByStatus(String status);
 
     List<AnalyzerSampleAmbiguity> findByStatus(String status, int offset, int limit);
+
+    long countByStatus(String status);
 
     List<AnalyzerSampleAmbiguity> findPendingByIdentifierAndTest(String incomingIdentifier, String analyzerId,
             String analyzerTestCode);
@@ -50,8 +54,26 @@ class AnalyzerSampleAmbiguityDAOImpl extends BaseDAOImpl<AnalyzerSampleAmbiguity
             }
             List<AnalyzerSampleAmbiguity> rows = query.getResultList();
             return rows != null ? rows : Collections.emptyList();
-        } catch (Exception e) {
-            return Collections.emptyList();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in AnalyzerSampleAmbiguityDAO findByStatus()", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countByStatus(String status) {
+        if (status == null || status.trim().isEmpty()) {
+            return 0L;
+        }
+        try {
+            Long count = entityManager
+                    .createQuery("select count(e) from AnalyzerSampleAmbiguity e where e.status = :status", Long.class)
+                    .setParameter("status", status).getSingleResult();
+            return count != null ? count : 0L;
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in AnalyzerSampleAmbiguityDAO countByStatus()", e);
         }
     }
 
@@ -69,8 +91,9 @@ class AnalyzerSampleAmbiguityDAOImpl extends BaseDAOImpl<AnalyzerSampleAmbiguity
                     .setParameter("analyzerId", analyzerId != null ? analyzerId.trim() : "")
                     .setParameter("analyzerTestCode", analyzerTestCode.trim()).getResultList();
             return rows != null ? rows : Collections.emptyList();
-        } catch (Exception e) {
-            return Collections.emptyList();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in AnalyzerSampleAmbiguityDAO findPendingByIdentifierAndTest()", e);
         }
     }
 }

@@ -761,11 +761,11 @@ public class SampleDAOImpl extends BaseDAOImpl<Sample, String> implements Sample
         try {
             String searchKey = SampleNumberUtil.isDisplayFormat(input) ? SampleNumberUtil.toStorage(input) : input;
 
-            String sql = "from Sample s where (s.sampleNumber = :searchKey and s.sampleNumberType = 'AUTO') "
-                    + "or s.sampleNumber = :input order by s.enteredDate desc";
+            // AUTO and manual shapes never overlap, so the expanded key is the only
+            // value that can collide with this number.
+            String sql = "from Sample s where s.sampleNumber = :searchKey";
             Query<Sample> query = entityManager.unwrap(Session.class).createQuery(sql, Sample.class);
             query.setParameter("searchKey", searchKey);
-            query.setParameter("input", input);
             query.setMaxResults(1);
             List<Sample> list = query.list();
             if (list != null && !list.isEmpty()) {

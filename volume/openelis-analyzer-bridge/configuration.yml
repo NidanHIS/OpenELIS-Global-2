@@ -10,14 +10,13 @@ openelis:
     verify: false  # Development only - uses self-signed certs
 
 # Bridge HTTP forwarding config — maps to HTTPForwardServerConfigurationProperties
+# username, password and insecure-tls are supplied as ORG_ITECH_AHB_FORWARD_HTTP_SERVER_*
+# environment variables from .env (see analyzer-setup.docker-compose.yml).
 org:
   itech:
     ahb:
       forward-http-server:
         uri: https://oe.openelis.org:8443/OpenELIS-Global/analyzer
-        insecure-tls: true
-        username: admin
-        password: adminADMIN!
 bridge:
   routing:
     use-fhir: false  # Use legacy raw ASTM forwarding — OE plugin handles parsing

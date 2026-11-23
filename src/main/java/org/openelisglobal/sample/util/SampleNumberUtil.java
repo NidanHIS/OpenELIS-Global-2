@@ -16,17 +16,23 @@ import org.openelisglobal.common.log.LogEvent;
  * <li>Stored AUTO: {@code YYMMDDxxxx} — 10 digits (e.g.
  * {@code 2609160001}).</li>
  * <li>Display AUTO: {@code xxxx} — 4 digits (e.g. {@code 0001}).</li>
- * <li>Manual: any other string, never transformed.</li>
+ * <li>Manual: exactly 5 digits (e.g. {@code 00001}), stored verbatim.</li>
  * </ul>
+ *
+ * The three shapes never overlap, so a manual number can never be mistaken for
+ * an AUTO number by validation, analyzer lookup or display.
  *
  * No Spring, no DB. Every method is null-safe and fail-closed on exceptions.
  */
 public final class SampleNumberUtil {
 
     public static final int LOOKBACK_CALENDAR_DAYS = 3;
+    public static final String TYPE_AUTO = "AUTO";
+    public static final String TYPE_MANUAL = "MANUAL";
 
     private static final Pattern STORED_AUTO_PATTERN = Pattern.compile("^\\d{10}$");
     private static final Pattern DISPLAY_FORMAT_PATTERN = Pattern.compile("^\\d{4}$");
+    private static final Pattern MANUAL_FORMAT_PATTERN = Pattern.compile("^\\d{5}$");
 
     private SampleNumberUtil() {
     }
@@ -63,6 +69,53 @@ public final class SampleNumberUtil {
             LogEvent.logError("SampleNumberUtil", "toStorage", e.toString());
         }
         return display;
+    }
+
+    /**
+     * Persisting classification: an explicit AUTO type, or no type with an
+     * AUTO-shaped number. Everything else is MANUAL.
+     */
+    public static boolean isAutoType(String type, String number) {
+        if (TYPE_AUTO.equalsIgnoreCase(type)) {
+            return true;
+        }
+        if (type != null && !type.trim().isEmpty()) {
+            return false;
+        }
+        return isDisplayFormat(number) || isStoredAutoFormat(number);
+    }
+
+    /**
+     * AUTO numbers must be 4-digit display or 10-digit stored form; MANUAL numbers
+     * exactly 5 digits.
+     */
+    public static boolean isValidForType(String type, String number) {
+        if (number == null || number.trim().isEmpty()) {
+            return false;
+        }
+        String trimmed = number.trim();
+        if (isAutoType(type, trimmed)) {
+            return isDisplayFormat(trimmed) || isStoredAutoFormat(trimmed);
+        }
+        return isManualFormat(trimmed);
+    }
+
+    public static boolean isManualFormat(String s) {
+        return s != null && MANUAL_FORMAT_PATTERN.matcher(s.trim()).matches();
+    }
+
+    /**
+     * True when {@code incoming} (display or stored form) is the AUTO number the
+     * sample already holds. Callers must then keep the stored value: re-running
+     * {@link #toStorage(String)} would re-stamp a prior-day number with today's
+     * date.
+     */
+    public static boolean isUnchangedAutoNumber(String storedNumber, String storedType, String incoming) {
+        if (!"AUTO".equalsIgnoreCase(storedType) || !isStoredAutoFormat(storedNumber) || incoming == null) {
+            return false;
+        }
+        String trimmed = incoming.trim();
+        return trimmed.equals(storedNumber.trim()) || trimmed.equals(toDisplay(storedNumber));
     }
 
     public static boolean isStoredAutoFormat(String s) {

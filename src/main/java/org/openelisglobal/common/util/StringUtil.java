@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.StringTokenizer;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -579,6 +580,20 @@ public class StringUtil {
     }
 
     public static final int MAX_ANALYZER_DECIMAL_PLACES = 4;
+
+    private static final Pattern DECIMAL_NUMBER = Pattern.compile("^[-+]?\\d*\\.(\\d+)$");
+
+    /**
+     * Number of digits after the decimal point of a plain numeric value (e.g.
+     * {@code "12.345"} → 3). Non-numeric values such as {@code "Pos. 1:16"} → 0.
+     */
+    public static int getDecimalPlaces(String value) {
+        if (value == null) {
+            return 0;
+        }
+        Matcher matcher = DECIMAL_NUMBER.matcher(value.trim());
+        return matcher.matches() ? matcher.group(1).length() : 0;
+    }
 
     /**
      * Caps numeric decimal places to at most maxDecimals (e.g. 4). If value is

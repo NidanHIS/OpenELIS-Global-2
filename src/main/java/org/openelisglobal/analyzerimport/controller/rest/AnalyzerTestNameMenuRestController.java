@@ -101,14 +101,27 @@ public class AnalyzerTestNameMenuRestController extends BaseMenuController<Named
         List<NamedAnalyzerTestMapping> mappedTestNameList = new ArrayList<>();
         List<String> analyzerList = new ArrayList<>();
         if (StringUtils.isNotBlank(analyzerId)) {
-            AnalyzerType analyzerType = analyzerTypeService.get(analyzerId);
-            if (analyzerType != null) {
-                analyzerList.add(analyzerType.getName());
-            } else if (analyzerService != null) {
-                Analyzer analyzer = analyzerService.get(analyzerId);
-                if (analyzer != null) {
-                    analyzerList.add(analyzer.getName());
+            // The analyzer dropdown (AnalyzerTestNameRestController.getAllAnalyzers)
+            // supplies Analyzer ids, falling back to AnalyzerType ids only when no
+            // analyzer exists. The two tables have independent sequences, so Analyzer
+            // must be matched first. getAll() is used because get() throws when absent.
+            String analyzerName = null;
+            for (Analyzer analyzer : analyzerService.getAll()) {
+                if (analyzerId.equals(analyzer.getId())) {
+                    analyzerName = analyzer.getName();
+                    break;
                 }
+            }
+            if (analyzerName == null) {
+                for (AnalyzerType analyzerType : analyzerTypeService.getAll()) {
+                    if (analyzerId.equals(analyzerType.getId())) {
+                        analyzerName = analyzerType.getName();
+                        break;
+                    }
+                }
+            }
+            if (analyzerName != null) {
+                analyzerList.add(analyzerName);
             }
         } else {
             analyzerList = AnalyzerTestNameCache.getInstance().getAnalyzerNames();

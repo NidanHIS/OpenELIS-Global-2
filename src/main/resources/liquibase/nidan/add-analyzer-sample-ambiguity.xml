@@ -15,7 +15,9 @@
             <column name="id" type="INTEGER">
                 <constraints primaryKey="true"/>
             </column>
-            <column name="incoming_identifier" type="VARCHAR(40)"/>
+            <column name="incoming_identifier" type="VARCHAR(40)">
+                <constraints nullable="false"/>
+            </column>
             <column name="analyzer_id" type="VARCHAR(20)"/>
             <column name="analyzer_test_code" type="VARCHAR(80)"/>
             <column name="test_id" type="VARCHAR(20)"/>
@@ -24,9 +26,10 @@
             <column name="result_units" type="VARCHAR(80)"/>
             <column name="result_type" type="VARCHAR(8)"/>
             <column name="complete_date" type="TIMESTAMP"/>
-            <column name="candidate_sample_ids" type="VARCHAR(255)"/>
-            <column name="candidate_json" type="TEXT"/>
-            <column name="status" type="VARCHAR(20)"/>
+            <column name="candidate_sample_ids" type="TEXT"/>
+            <column name="status" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
             <column name="chosen_sample_id" type="VARCHAR(20)"/>
             <column name="sys_user_id" type="VARCHAR(50)"/>
             <column name="last_updated" type="TIMESTAMP"/>
@@ -37,5 +40,11 @@
                      indexName="idx_analyzer_sample_ambiguity_status">
             <column name="status"/>
         </createIndex>
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="analyzer_sample_ambiguity"
+                       indexName="idx_analyzer_sample_ambiguity_status"/>
+            <dropSequence schemaName="clinlims" sequenceName="analyzer_sample_ambiguity_seq"/>
+            <dropTable schemaName="clinlims" tableName="analyzer_sample_ambiguity"/>
+        </rollback>
     </changeSet>
 </databaseChangeLog>

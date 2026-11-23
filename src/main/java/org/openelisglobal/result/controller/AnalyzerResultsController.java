@@ -407,13 +407,14 @@ public class AnalyzerResultsController extends BaseController {
         resultItem.setResult(resolvedResult);
 
         String catalogSignificantDigits = getSignificantDigitsFromAnalyzerResults(result);
-        int resolvedDecimals = getDecimalPlaces(resolvedResult);
+        int resolvedDecimals = StringUtil.getDecimalPlaces(resolvedResult);
         if (resolvedDecimals > 0) {
-            int digits = resolvedDecimals;
+            // Keep instrument precision (capped at 4) but never below a larger catalog
+            // setting.
+            int digits = Math.min(resolvedDecimals, StringUtil.MAX_ANALYZER_DECIMAL_PLACES);
             if (StringUtil.isInteger(catalogSignificantDigits)) {
                 digits = Math.max(digits, Integer.parseInt(catalogSignificantDigits));
             }
-            digits = Math.min(digits, StringUtil.MAX_ANALYZER_DECIMAL_PLACES);
             resultItem.setSignificantDigits(String.valueOf(digits));
         } else {
             resultItem.setSignificantDigits(catalogSignificantDigits);
@@ -645,28 +646,20 @@ public class AnalyzerResultsController extends BaseController {
                 return raw;
             }
 
-            int rawDecimals = getDecimalPlaces(raw);
+            int rawDecimals = StringUtil.getDecimalPlaces(raw);
             // If catalog has significantDigits <= 0, do not truncate instrument decimals!
             if (rawDecimals > 0 && significantDigits <= 0) {
                 return raw;
             }
 
-            // If instrument provided decimals, never truncate below instrument precision
+            // Never truncate below instrument precision (raw is already capped at 4
+            // decimals) nor below the catalog setting.
             int effectiveDigits = Math.max(significantDigits, rawDecimals);
-            effectiveDigits = Math.min(effectiveDigits, StringUtil.MAX_ANALYZER_DECIMAL_PLACES);
 
             return StringUtil.doubleWithSignificantDigits(results, effectiveDigits);
         } else {
             return result.getResult();
         }
-    }
-
-    private int getDecimalPlaces(String val) {
-        if (val == null) {
-            return 0;
-        }
-        int dot = val.indexOf('.');
-        return (dot >= 0) ? (val.length() - dot - 1) : 0;
     }
 
     private String getUnits(String units) {

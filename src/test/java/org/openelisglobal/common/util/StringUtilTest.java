@@ -156,4 +156,18 @@ public class StringUtilTest {
         assertEquals("1.1235", StringUtil.capDecimalPlaces("1.12345678", 4));
         assertEquals("4.6543", StringUtil.capDecimalPlaces("4.654321", 4));
     }
+
+    @Test
+    public void getDecimalPlaces_countsDigitsAfterPointOfPlainNumbers() {
+        assertEquals(3, StringUtil.getDecimalPlaces("12.345"));
+        assertEquals(1, StringUtil.getDecimalPlaces("-0.5"));
+        assertEquals(0, StringUtil.getDecimalPlaces("42"));
+    }
+
+    @Test
+    public void getDecimalPlaces_isZeroForNonNumericValues() {
+        assertEquals(0, StringUtil.getDecimalPlaces("Pos. 1:16"));
+        assertEquals(0, StringUtil.getDecimalPlaces("N.A."));
+        assertEquals(0, StringUtil.getDecimalPlaces(null));
+    }
 }

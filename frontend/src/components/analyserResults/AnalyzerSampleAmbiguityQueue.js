@@ -30,6 +30,17 @@ const PENDING_COUNT_ENDPOINT = "/rest/nidan/analyzer-ambiguity/pending/count";
 const RESOLVE_ENDPOINT = "/rest/nidan/analyzer-ambiguity/resolve";
 const DISCARD_ENDPOINT = "/rest/nidan/analyzer-ambiguity/discard";
 
+// Success is only the controller's 2xx SuccessResponse ({ message }). Network
+// failures and non-2xx replies reach the callback with `error` and/or `status`
+// set (see postToOpenElisServerJsonResponse), and must never show as success.
+const isActionSuccess = (response) =>
+  Boolean(
+    response &&
+    !response.error &&
+    !(response.status >= 400) &&
+    response.message,
+  );
+
 /**
  * Governing queue for 4-digit sample number ambiguity.
  *
@@ -163,7 +174,7 @@ const AnalyzerSampleAmbiguityQueue = () => {
     const payload = JSON.stringify({ pendingId, sampleId });
     postToOpenElisServerJsonResponse(RESOLVE_ENDPOINT, payload, (response) => {
       if (!componentMounted.current) return;
-      if (response && (response.message || !response.error)) {
+      if (isActionSuccess(response)) {
         setActionState((prev) => {
           const n = { ...prev };
           delete n[pendingId];
@@ -209,7 +220,7 @@ const AnalyzerSampleAmbiguityQueue = () => {
     const payload = JSON.stringify({ pendingId });
     postToOpenElisServerJsonResponse(DISCARD_ENDPOINT, payload, (response) => {
       if (!componentMounted.current) return;
-      if (response && (response.message || !response.error)) {
+      if (isActionSuccess(response)) {
         setActionState((prev) => {
           const n = { ...prev };
           delete n[pendingId];

@@ -10,7 +10,6 @@ import java.util.UUID;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
-import org.openelisglobal.common.provider.validation.DailySampleNumberValidator;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService;
@@ -651,23 +650,6 @@ public class SampleServiceImpl extends AuditableBaseObjectServiceImpl<Sample, St
         } catch (Exception e) {
             LogEvent.logError(this.getClass().getSimpleName(), "findAutoSamplesByStoredNumbers", e.toString());
             return new ArrayList<>();
-        }
-    }
-
-    @Override
-    public String generateSampleNumber(Sample sample) {
-        try {
-            DailySampleNumberValidator validator;
-            try {
-                validator = SpringContext.getBean(DailySampleNumberValidator.class);
-            } catch (Exception be) {
-                validator = new DailySampleNumberValidator();
-            }
-            // Returns stored format: YYMMDDxxxx (e.g. 2609060001)
-            return validator.getNextAccessionNumber(null, true);
-        } catch (Exception e) {
-            LogEvent.logError(this.getClass().getSimpleName(), "generateSampleNumber", e.toString());
-            return null;
         }
     }
 }

@@ -64,6 +64,12 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean existsForAccessionAndTest(String accessionNumber, String testId, String testName) {
+        return baseObjectDAO.existsForAccessionAndTest(accessionNumber, testId, testName);
+    }
+
+    @Override
     public AnalyzerResults readAnalyzerResults(String idString) {
         return getBaseObjectDAO().readAnalyzerResults(idString);
     }

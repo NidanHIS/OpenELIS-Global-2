@@ -76,6 +76,7 @@ public class SamplePatientUpdateData {
     private String patientId;
     private String accessionNumber;
     private String sampleNumber;
+    private String sampleNumberType;
     private String referringId;
     private OrderPriority priority;
 
@@ -170,6 +171,14 @@ public class SamplePatientUpdateData {
 
     public void setSampleNumber(String sampleNumber) {
         this.sampleNumber = sampleNumber;
+    }
+
+    public String getSampleNumberType() {
+        return sampleNumberType;
+    }
+
+    public void setSampleNumberType(String sampleNumberType) {
+        this.sampleNumberType = sampleNumberType;
     }
 
     public String getReferringId() {
@@ -313,8 +322,11 @@ public class SamplePatientUpdateData {
             IAccessionNumberValidator sampleValidator = AccessionNumberUtil
                     .getAccessionNumberValidator(AccessionFormat.DAILY_SAMPLE_NUMBER);
             if (sampleValidator != null) {
-                ValidationResults sampleNumResult = sampleValidator.checkAccessionNumberValidity(sampleNumber, null,
-                        null, null);
+                // Shape must match the declared type (e.g. a typed MANUAL "0001" is
+                // rejected even though 4 digits is a valid AUTO shape).
+                ValidationResults sampleNumResult = SampleNumberUtil.isValidForType(sampleNumberType, sampleNumber)
+                        ? sampleValidator.checkAccessionNumberValidity(sampleNumber, null, null, null)
+                        : ValidationResults.FORMAT_FAIL;
                 if (sampleNumResult != ValidationResults.SUCCESS) {
                     String sampleNumMsg = sampleValidator.getInvalidMessage(sampleNumResult);
                     errors.reject(sampleNumMsg);
@@ -382,9 +394,7 @@ public class SamplePatientUpdateData {
         // Persist NIDAN sample number.
         // Three cases:
         // AUTO — UI sent 4-digit display + type=AUTO → convert to YYMMDDxxxx.
-        // MANUAL — user entered any alphanumeric string → store verbatim.
-        // MANUAL — user entered any alphanumeric string (1–20 chars) → store verbatim,
-        // no transformation.
+        // MANUAL — user entered exactly 5 digits → store verbatim, no transformation.
         // blank — nothing entered/generated → remains null.
         String incomingSampleNumber = sampleOrder.getSampleNumber();
         String incomingType = sampleOrder.getSampleNumberType();
@@ -393,9 +403,7 @@ public class SamplePatientUpdateData {
         }
         if (!GenericValidator.isBlankOrNull(incomingSampleNumber)) {
             String trimmedNumber = incomingSampleNumber.trim();
-            boolean isAuto = "AUTO".equalsIgnoreCase(incomingType)
-                    || (GenericValidator.isBlankOrNull(incomingType) && (SampleNumberUtil.isDisplayFormat(trimmedNumber)
-                            || SampleNumberUtil.isStoredAutoFormat(trimmedNumber)));
+            boolean isAuto = SampleNumberUtil.isAutoType(incomingType, trimmedNumber);
 
             if (isAuto) {
                 // Convert from display xxxx → stored YYMMDDxxxx (or pass through if already
@@ -403,7 +411,7 @@ public class SamplePatientUpdateData {
                 sample.setSampleNumber(SampleNumberUtil.toStorage(trimmedNumber));
                 sample.setSampleNumberType("AUTO");
             } else {
-                // MANUAL — store verbatim, never expand (can be abcd, 1221sdd, etc.)
+                // MANUAL — 5 digits, stored verbatim, never expanded
                 sample.setSampleNumber(trimmedNumber);
                 sample.setSampleNumberType("MANUAL");
             }

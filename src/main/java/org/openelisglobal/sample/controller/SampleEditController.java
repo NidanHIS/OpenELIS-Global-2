@@ -84,6 +84,8 @@ public class SampleEditController extends BaseController {
             "sampleOrderItems.facilityAddressCommune", "sampleOrderItems.facilityPhone", "sampleOrderItems.facilityFax",
             "sampleOrderItems.paymentOptionSelection", "sampleOrderItems.billingReferenceNumber",
             "sampleOrderItems.testLocationCode", "sampleOrderItems.otherLocationCode", "sampleOrderItems.priority",
+            // NIDAN sample number (read by the save paths)
+            "sampleNumber", "sampleNumberType", "sampleOrderItems.sampleNumber", "sampleOrderItems.sampleNumberType",
             //
             "accessionNumber", "newAccessionNumber", "isEditable", "maxAccessionNumber",
             "existingTests*.sampleItemChanged", "existingTests*.sampleItemId", "existingTests*.analysisId",

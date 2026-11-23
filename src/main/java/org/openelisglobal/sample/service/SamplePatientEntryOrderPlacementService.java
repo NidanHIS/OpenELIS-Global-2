@@ -123,6 +123,7 @@ public class SamplePatientEntryOrderPlacementService {
         }
         updateData.setAccessionNumber(sampleOrder.getLabNo());
         updateData.setSampleNumber(sampleOrder.getSampleNumber());
+        updateData.setSampleNumberType(sampleOrder.getSampleNumberType());
         LogEvent.logInfo(this.getClass().getSimpleName(), "placeOrder",
                 "labNo=" + sampleOrder.getLabNo() + ", externalOrderNumber=" + sampleOrder.getExternalOrderNumber()
                         + ", requesterSampleID=" + sampleOrder.getRequesterSampleID());

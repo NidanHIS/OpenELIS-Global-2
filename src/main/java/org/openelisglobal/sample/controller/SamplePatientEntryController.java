@@ -133,6 +133,8 @@ public class SamplePatientEntryController extends BaseSampleEntryController {
             "sampleOrderItems.testLocationCode", "sampleOrderItems.otherLocationCode",
             "sampleOrderItems.contactTracingIndexName", "sampleOrderItems.contactTracingIndexRecordNumber",
             "sampleOrderItems.priority",
+            // NIDAN sample number (read by the save paths)
+            "sampleNumber", "sampleNumberType", "sampleOrderItems.sampleNumber", "sampleOrderItems.sampleNumberType",
             //
             "currentDate", "sampleOrderItems.newRequesterName", "sampleOrderItems.externalOrderNumber",
             // referral
@@ -259,6 +261,7 @@ public class SamplePatientEntryController extends BaseSampleEntryController {
         }
         updateData.setAccessionNumber(sampleOrder.getLabNo());
         updateData.setSampleNumber(sampleOrder.getSampleNumber());
+        updateData.setSampleNumberType(sampleOrder.getSampleNumberType());
         updateData.setReferringId(sampleOrder.getExternalOrderNumber());
         updateData.setPriority(sampleOrder.getPriority());
         updateData.initProvider(sampleOrder);

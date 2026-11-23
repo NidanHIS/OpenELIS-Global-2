@@ -19,7 +19,7 @@ public class SampleItemDTO {
 
     private String sampleItemId; // PK of SampleItem
     private String accessionNumber; // From Sample
-    private String sampleNumber; // Daily sample number (DDMM-XXXX) from Sample
+    private String sampleNumber; // NIDAN sample number (xxxx AUTO display or 5-digit MANUAL) from Sample
     private String typeOfSample; // TypeOfSample.description (e.g., "Sérum", "Urines")
     private String typeOfSampleId; // TypeOfSample PK
     private List<ReferralTestDTO> referralTests = new ArrayList<>(); // Grouped tests for this SampleItem

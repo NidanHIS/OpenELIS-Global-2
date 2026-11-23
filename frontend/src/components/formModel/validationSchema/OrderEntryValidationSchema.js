@@ -18,14 +18,22 @@ const OrderEntryValidationSchema = Yup.object().shape({
       providerEmail: Yup.string().email("Invalid Email"),
       // Required for new manual orders. Optional only when coming from an
       // external order (externalOrderNumber is set — the backend auto-generates
-      // the sample number in that path). Accepts 6-digit display (DDxxxx),
-      // 10-digit stored (YYMMDDxxxx), or alphanumeric manual. Max 20 chars.
+      // the sample number in that path). Generated (AUTO) numbers are 4-digit
+      // display (xxxx) or 10-digit stored (YYMMDDxxxx); typed (MANUAL) numbers
+      // are exactly 5 digits. Mirrors SampleNumberUtil.isValidForType.
       sampleNumber: Yup.string()
         .nullable()
-        .max(20, "Sample number max 20 characters")
-        .matches(
-          /^[A-Za-z0-9]{0,20}$/,
-          "Sample number: letters and digits only, no spaces or special characters",
+        .test(
+          "sample-number-shape",
+          "Manual sample numbers must be exactly 5 digits (e.g. 00001)",
+          function (value) {
+            if (!value) return true;
+            const number = String(value).trim();
+            const type = this.parent?.sampleNumberType;
+            const autoShape = /^(\d{4}|\d{10})$/;
+            const isAuto = type === "AUTO" || (!type && autoShape.test(number));
+            return isAuto ? autoShape.test(number) : /^\d{5}$/.test(number);
+          },
         )
         .when("externalOrderNumber", {
           is: (externalOrderNumber) =>

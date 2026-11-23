@@ -63,6 +63,45 @@ public class AnalyzerResultsDAOImpl extends BaseDAOImpl<AnalyzerResults, String>
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean existsForAccessionAndTest(String accessionNumber, String testId, String testName) {
+        Integer parsedTestId = null;
+        if (testId != null && !testId.trim().isEmpty()) {
+            try {
+                parsedTestId = Integer.valueOf(testId.trim());
+            } catch (NumberFormatException e) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "existsForAccessionAndTest",
+                        "Ignoring non-numeric testId: " + testId);
+            }
+        }
+        boolean byId = parsedTestId != null;
+        boolean byName = testName != null && !testName.trim().isEmpty();
+        if (accessionNumber == null || accessionNumber.trim().isEmpty() || (!byId && !byName)) {
+            return false;
+        }
+        try {
+            String testClause = byId && byName ? "(a.testId = :testId or a.testName = :testName)"
+                    : byId ? "a.testId = :testId" : "a.testName = :testName";
+            Query<Long> query = entityManager.unwrap(Session.class).createQuery(
+                    "select count(a) from AnalyzerResults a where a.accessionNumber = :accessionNumber and "
+                            + testClause,
+                    Long.class);
+            query.setParameter("accessionNumber", accessionNumber.trim());
+            if (byId) {
+                query.setParameter("testId", parsedTestId);
+            }
+            if (byName) {
+                query.setParameter("testName", testName);
+            }
+            Long count = query.uniqueResult();
+            return count != null && count > 0;
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in AnalyzerResults existsForAccessionAndTest()", e);
+        }
+    }
+
+    @Override
     public AnalyzerResults readAnalyzerResults(String idString) throws LIMSRuntimeException {
         AnalyzerResults data = null;
         try {

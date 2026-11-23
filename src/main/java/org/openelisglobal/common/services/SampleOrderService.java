@@ -251,19 +251,36 @@ public class SampleOrderService {
         String incomingNum = sampleOrder.getSampleNumber();
         if (!GenericValidator.isBlankOrNull(incomingNum)) {
             String trimmed = incomingNum.trim();
-            boolean isAuto = "AUTO".equalsIgnoreCase(sampleOrder.getSampleNumberType()) || (GenericValidator
-                    .isBlankOrNull(sampleOrder.getSampleNumberType())
-                    && (SampleNumberUtil.isDisplayFormat(trimmed) || SampleNumberUtil.isStoredAutoFormat(trimmed)));
-            if (isAuto) {
-                sample.setSampleNumber(SampleNumberUtil.toStorage(trimmed));
-                sample.setSampleNumberType("AUTO");
-            } else {
-                sample.setSampleNumber(trimmed);
-                sample.setSampleNumberType("MANUAL");
+            boolean isAuto = SampleNumberUtil.isAutoType(sampleOrder.getSampleNumberType(), trimmed);
+            boolean unchanged = isAuto
+                    ? SampleNumberUtil.isUnchangedAutoNumber(sample.getSampleNumber(), sample.getSampleNumberType(),
+                            trimmed)
+                    : trimmed.equals(sample.getSampleNumber());
+            if (!unchanged) {
+                String type = isAuto ? SampleNumberUtil.TYPE_AUTO : SampleNumberUtil.TYPE_MANUAL;
+                String newNumber = isAuto ? SampleNumberUtil.toStorage(trimmed) : trimmed;
+                assertSampleNumberAssignable(sample, type, trimmed, newNumber);
+                sample.setSampleNumber(newNumber);
+                sample.setSampleNumberType(type);
             }
         }
 
         artifacts.setSample(sample);
+    }
+
+    /**
+     * The edit endpoint does not stop on binding errors, so an invalid or taken
+     * sample number must fail here; the exception rolls back the whole edit.
+     */
+    private void assertSampleNumberAssignable(Sample sample, String type, String entered, String newNumber) {
+        if (!SampleNumberUtil.isValidForType(type, entered)) {
+            throw new IllegalArgumentException("Invalid " + type + " sample number '" + entered
+                    + "': generated numbers are 4 digits, manual numbers exactly 5 digits");
+        }
+        Sample holder = sampleService.getSampleBySampleNumberExact(newNumber);
+        if (holder != null && !holder.getId().equals(sample.getId())) {
+            throw new IllegalArgumentException("Sample number " + entered + " is already assigned to another sample");
+        }
     }
 
     private void createProviderArtifacts(SampleOrderItem sampleOrder, String currentUserId,

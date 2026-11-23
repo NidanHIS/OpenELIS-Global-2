@@ -11,6 +11,8 @@ public interface AnalyzerResultsService extends BaseObjectService<AnalyzerResult
 
     List<AnalyzerResults> getResultsbyAnalyzer(String analyzerId);
 
+    boolean existsForAccessionAndTest(String accessionNumber, String testId, String testName);
+
     void insertAnalyzerResults(List<AnalyzerResults> results, String sysUserId);
 
     void persistAnalyzerResults(List<AnalyzerResults> deletableAnalyzerResults, List<SampleGrouping> sampleGroupList,

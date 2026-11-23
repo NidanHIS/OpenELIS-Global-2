@@ -30,13 +30,15 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
         ALPHANUM, DAILY_SAMPLE_NUMBER
     }
 
-    private AccessionFormat mainAccessionFormat;
-    private IAccessionNumberGenerator mainGenerator;
+    // volatile: read without the lock in the double-checked initialisation below
+    private volatile AccessionFormat mainAccessionFormat;
+    private volatile IAccessionNumberGenerator mainGenerator;
 
     private IAccessionNumberGenerator getConfiguredMainGenerator() throws LIMSInvalidConfigurationException {
 
-        if (mainGenerator != null) {
-            return mainGenerator;
+        IAccessionNumberGenerator existing = mainGenerator;
+        if (existing != null) {
+            return existing;
         }
 
         String accessionFormat = ConfigurationProperties.getInstance()
@@ -87,8 +89,9 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
                     "AccessionNumberValidatorFactory: AccessionFormat cannot be null");
         }
 
-        if (accessionFormat.equals(mainAccessionFormat)) {
-            return mainGenerator;
+        IAccessionNumberGenerator configuredMain = mainGenerator;
+        if (configuredMain != null && accessionFormat.equals(mainAccessionFormat)) {
+            return configuredMain;
         }
         switch (accessionFormat) {
         case MAIN:
@@ -125,8 +128,9 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
                     "AccessionNumberValidatorFactory: AccessionFormat cannot be null");
         }
 
-        if (accessionFormat.equals(mainAccessionFormat)) {
-            return mainGenerator;
+        IAccessionNumberGenerator configuredMain = mainGenerator;
+        if (configuredMain != null && accessionFormat.equals(mainAccessionFormat)) {
+            return configuredMain;
         }
         switch (accessionFormat) {
         case MAIN:
@@ -194,7 +198,7 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
     }
 
     @Override
-    public void refreshConfiguration() {
+    public synchronized void refreshConfiguration() {
         mainAccessionFormat = null;
         mainGenerator = null;
     }

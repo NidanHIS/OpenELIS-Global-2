@@ -36,6 +36,12 @@ public interface AnalyzerResultsDAO extends BaseDAO<AnalyzerResults, String> {
 
     public List<AnalyzerResults> getDuplicateResultByAccessionAndTest(AnalyzerResults result);
 
+    /**
+     * True when a holding row exists for the accession and test (matched by test id
+     * or test name).
+     */
+    boolean existsForAccessionAndTest(String accessionNumber, String testId, String testName);
+
     // public void deleteAll(List<AnalyzerResults> deletableAnalyzerResults) throws
     // LIMSRuntimeException;
 }

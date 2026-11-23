@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,11 +34,13 @@ import org.springframework.web.bind.annotation.RestController;
  * </ul>
  *
  * <p>
- * All endpoints are fail-safe: exceptions return structured error responses; no
- * 500s propagate.
+ * Access matches the React route ({@code Roles.ANALYSER_IMPORT}): the global
+ * {@code Analyser Import} role, or Global Administrator. Spring Method Security
+ * is enabled on {@code SecurityConfig}.
  */
 @RestController
 @RequestMapping("/rest/nidan/analyzer-ambiguity")
+@PreAuthorize("hasAnyAuthority('ROLE_ANALYSER_IMPORT', 'ROLE_GLOBAL_ADMIN')")
 public class AnalyzerSampleAmbiguityRestController extends BaseController {
 
     @Autowired

@@ -845,8 +845,8 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       value: counts.ordersReadyForValidation,
     },
     {
-      title: "Analyzer Results",
-      subTitle: "Ambiguous analyzer results queue",
+      title: <FormattedMessage id="dashboard.analyzerResults.label" />,
+      subTitle: <FormattedMessage id="dashboard.analyzerResults.subtitle" />,
       type: "ANALYZER_RESULTS",
       value: analyzerAmbiguityCount,
     },
@@ -1212,7 +1212,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       color: "#6c8b74",
     },
     {
-      label: "Analyzer Results",
+      label: intl.formatMessage({ id: "dashboard.analyzerResults.label" }),
       value: analyzerAmbiguityCount ?? 0,
       color: "#d97706",
       onClick: () => {
@@ -1233,7 +1233,10 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       header: <FormattedMessage id="incomingOrders.table.patientName" />,
     },
     { key: "actions", header: "Actions" },
-    { key: "labNumber", header: "Lab & Sample Number" },
+    {
+      key: "labNumber",
+      header: <FormattedMessage id="dashboard.table.labAndSampleNumber" />,
+    },
     {
       key: "pendingResultCount",
       header: <FormattedMessage id="dashboard.table.pendingResult" />,
@@ -1259,7 +1262,10 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       header: <FormattedMessage id="incomingOrders.table.patientName" />,
     },
     { key: "actions", header: "Actions" },
-    { key: "labNumber", header: "Lab & Sample Number" },
+    {
+      key: "labNumber",
+      header: <FormattedMessage id="dashboard.table.labAndSampleNumber" />,
+    },
     { key: "testName", header: <FormattedMessage id="eorder.test.name" /> },
   ];
 
@@ -1353,7 +1359,8 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                   paddingLeft: "2rem",
                 }}
               >
-                Sample No: {displaySampleNumber(sampleNumber)}
+                <FormattedMessage id="sample.number.label.short" />:{" "}
+                {displaySampleNumber(sampleNumber)}
               </div>
             )}
           </div>

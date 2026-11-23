@@ -26,7 +26,7 @@ public class AnalyzerSampleAmbiguity extends BaseObject<Integer> {
     @Column(name = "id")
     private Integer id;
 
-    @Column(name = "incoming_identifier", length = 40)
+    @Column(name = "incoming_identifier", length = 40, nullable = false)
     private String incomingIdentifier;
 
     @Column(name = "analyzer_id", length = 20)
@@ -53,17 +53,17 @@ public class AnalyzerSampleAmbiguity extends BaseObject<Integer> {
     @Column(name = "complete_date")
     private Timestamp completeDate;
 
-    @Column(name = "candidate_sample_ids", length = 255)
+    @Column(name = "candidate_sample_ids", columnDefinition = "TEXT")
     private String candidateSampleIds;
 
-    @Column(name = "candidate_json", columnDefinition = "TEXT")
-    private String candidateJson;
-
-    @Column(name = "status", length = 20)
+    @Column(name = "status", length = 20, nullable = false)
     private String status;
 
     @Column(name = "chosen_sample_id", length = 20)
     private String chosenSampleId;
+
+    @Column(name = "sys_user_id", length = 50)
+    private String sysUserId;
 
     @Override
     public Integer getId() {
@@ -155,14 +155,6 @@ public class AnalyzerSampleAmbiguity extends BaseObject<Integer> {
         this.candidateSampleIds = candidateSampleIds;
     }
 
-    public String getCandidateJson() {
-        return candidateJson;
-    }
-
-    public void setCandidateJson(String candidateJson) {
-        this.candidateJson = candidateJson;
-    }
-
     public String getStatus() {
         return status;
     }
@@ -177,5 +169,15 @@ public class AnalyzerSampleAmbiguity extends BaseObject<Integer> {
 
     public void setChosenSampleId(String chosenSampleId) {
         this.chosenSampleId = chosenSampleId;
+    }
+
+    @Override
+    public String getSysUserId() {
+        return sysUserId;
+    }
+
+    @Override
+    public void setSysUserId(String sysUserId) {
+        this.sysUserId = sysUserId;
     }
 }

@@ -1,11 +1,10 @@
 package org.openelisglobal.analyzerimport.samplenumber;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import java.util.List;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.analyzerresults.service.AnalyzerResultsService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
@@ -29,8 +28,8 @@ public class SampleNumberCandidateFilter {
     private ResultService resultService;
     @Autowired
     private IStatusService statusService;
-    @PersistenceContext
-    private EntityManager entityManager;
+    @Autowired
+    private AnalyzerResultsService analyzerResultsService;
 
     public boolean isEligible(Sample sample, String testId) {
         try {
@@ -85,29 +84,11 @@ public class SampleNumberCandidateFilter {
         }
     }
 
+    // analyzer_results rows are deleted on accept/reject, so any row means the
+    // result is still waiting in holding. Errors propagate to isEligible, which
+    // fails closed.
     private boolean isAccessionInHolding(String accessionNumber, String testId, String testName) {
-        if (GenericValidator.isBlankOrNull(accessionNumber) || entityManager == null) {
-            return false;
-        }
-        try {
-            String sql = "SELECT count(1) FROM clinlims.analyzer_results "
-                    + "WHERE accession_number = :accessionNumber " + "AND (test_id = :testId OR test_name = :testName) "
-                    + "AND (status_id != 3 OR status_id IS NULL)";
-            Long numericTestId = -1L;
-            if (!GenericValidator.isBlankOrNull(testId)) {
-                try {
-                    numericTestId = Long.parseLong(testId);
-                } catch (Exception ignored) {
-                }
-            }
-            Number count = (Number) entityManager.createNativeQuery(sql)
-                    .setParameter("accessionNumber", accessionNumber).setParameter("testId", numericTestId)
-                    .setParameter("testName", testName != null ? testName : "").getSingleResult();
-            return count != null && count.longValue() > 0;
-        } catch (Exception e) {
-            LogEvent.logError(this.getClass().getSimpleName(), "isAccessionInHolding", e.toString());
-            return false;
-        }
+        return analyzerResultsService.existsForAccessionAndTest(accessionNumber, testId, testName);
     }
 
     private boolean hasNonBlankResult(Analysis analysis) {

@@ -651,7 +651,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                         && StringUtil.isInteger(resultItem.getSignificantDigits())) {
                     result.setSignificantDigits(Integer.parseInt(resultItem.getSignificantDigits()));
                 }
-                int valueDecimals = getDecimalPlaces(result.getValue());
+                int valueDecimals = StringUtil.getDecimalPlaces(result.getValue());
                 if (valueDecimals > 0 && result.getSignificantDigits() < valueDecimals) {
                     result.setSignificantDigits(Math.min(valueDecimals, StringUtil.MAX_ANALYZER_DECIMAL_PLACES));
                 }
@@ -687,7 +687,7 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
                         "Invalid significantDigits value for testId '" + resultItem.getTestId() + "'");
             }
         }
-        int valueDecimals = getDecimalPlaces(result.getValue());
+        int valueDecimals = StringUtil.getDecimalPlaces(result.getValue());
         if (valueDecimals > 0 && result.getSignificantDigits() < valueDecimals) {
             result.setSignificantDigits(Math.min(valueDecimals, StringUtil.MAX_ANALYZER_DECIMAL_PLACES));
         }
@@ -696,14 +696,6 @@ public class AnalyzerResultsAcceptServiceImpl implements AnalyzerResultsAcceptSe
         result.setSysUserId(sysUserId);
 
         return result;
-    }
-
-    private int getDecimalPlaces(String val) {
-        if (val == null) {
-            return 0;
-        }
-        int dot = val.indexOf('.');
-        return (dot >= 0) ? (val.length() - dot - 1) : 0;
     }
 
     private void populateAnalysis(AnalyzerResultItem resultItem, Analysis analysis, Test test) {

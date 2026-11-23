@@ -55,6 +55,55 @@ public class SampleNumberUtilTest {
     }
 
     @Test
+    public void isUnchangedAutoNumber_matchesDisplayOrStoredFormOfExistingAuto() {
+        assertTrue(SampleNumberUtil.isUnchangedAutoNumber("2609160001", "AUTO", "0001"));
+        assertTrue(SampleNumberUtil.isUnchangedAutoNumber("2609160001", "AUTO", " 0001 "));
+        assertTrue(SampleNumberUtil.isUnchangedAutoNumber("2609160001", "AUTO", "2609160001"));
+    }
+
+    @Test
+    public void isUnchangedAutoNumber_falseWhenChangedManualOrMissing() {
+        assertFalse(SampleNumberUtil.isUnchangedAutoNumber("2609160001", "AUTO", "0002"));
+        assertFalse(SampleNumberUtil.isUnchangedAutoNumber("2609160001", "MANUAL", "0001"));
+        assertFalse(SampleNumberUtil.isUnchangedAutoNumber(null, null, "0001"));
+        assertFalse(SampleNumberUtil.isUnchangedAutoNumber("2609160001", "AUTO", null));
+    }
+
+    @Test
+    public void isManualFormat_isExactlyFiveDigits() {
+        assertTrue(SampleNumberUtil.isManualFormat("00001"));
+        assertTrue(SampleNumberUtil.isManualFormat(" 12345 "));
+        assertFalse(SampleNumberUtil.isManualFormat("0001"));
+        assertFalse(SampleNumberUtil.isManualFormat("123456"));
+        assertFalse(SampleNumberUtil.isManualFormat("LAB01"));
+        assertFalse(SampleNumberUtil.isManualFormat(null));
+    }
+
+    @Test
+    public void isAutoType_explicitTypeWinsElseShapeDecides() {
+        assertTrue(SampleNumberUtil.isAutoType("AUTO", "12345"));
+        assertFalse(SampleNumberUtil.isAutoType("MANUAL", "0001"));
+        assertTrue(SampleNumberUtil.isAutoType(null, "0001"));
+        assertTrue(SampleNumberUtil.isAutoType("", "2609160001"));
+        assertFalse(SampleNumberUtil.isAutoType(null, "00001"));
+    }
+
+    @Test
+    public void isValidForType_autoIsFourOrTenDigitsManualIsFiveDigits() {
+        assertTrue(SampleNumberUtil.isValidForType("AUTO", "0001"));
+        assertTrue(SampleNumberUtil.isValidForType("AUTO", "2609160001"));
+        assertFalse(SampleNumberUtil.isValidForType("AUTO", "00001"));
+        assertTrue(SampleNumberUtil.isValidForType("MANUAL", "00001"));
+        assertFalse(SampleNumberUtil.isValidForType("MANUAL", "0001"));
+        assertFalse(SampleNumberUtil.isValidForType("MANUAL", "2609160001"));
+        assertFalse(SampleNumberUtil.isValidForType("MANUAL", "LAB01"));
+        assertTrue(SampleNumberUtil.isValidForType(null, "0001"));
+        assertTrue(SampleNumberUtil.isValidForType(null, "00001"));
+        assertFalse(SampleNumberUtil.isValidForType(null, "LAB01"));
+        assertFalse(SampleNumberUtil.isValidForType("MANUAL", null));
+    }
+
+    @Test
     public void storageKeysForLookback_todayThenTwoPriorDays() {
         Calendar cal = Calendar.getInstance();
         cal.set(2026, Calendar.SEPTEMBER, 16, 8, 0, 0);

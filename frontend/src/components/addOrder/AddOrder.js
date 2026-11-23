@@ -20,6 +20,10 @@ import AutoComplete from "../common/AutoComplete";
 import OrderResultReporting from "./OrderResultReporting";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ConfigurationContext } from "../layout/Layout";
+// Manual sample numbers are exactly 5 digits (generated ones are 4).
+const MANUAL_SAMPLE_NUMBER_PATTERN = /^\d{5}$/;
+const SAMPLE_NUMBER_CHECK_DELAY_MS = 400;
+
 const AddOrder = (props) => {
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
@@ -48,6 +52,8 @@ const AddOrder = (props) => {
   const [sampleNumberError, setSampleNumberError] = useState("");
   // Stale-response guard: tracks what value is currently in the field
   const sampleNumberRef = useRef("");
+  // Pending server check, so it runs once the user pauses instead of per keystroke
+  const sampleNumberCheckTimer = useRef(null);
 
   // ── Sample Number handlers ──────────────────────────────────────────────
   const handleSampleNoGeneration = (e) => {
@@ -56,9 +62,10 @@ const AddOrder = (props) => {
       "/rest/SampleEntryGenerateScanProvider?format=DAILY_SAMPLE_NUMBER",
       (res) => {
         if (res.status) {
-          // res.body is already in display format (DDxxxx) — REST endpoint applies toDisplay()
+          // res.body is already in display format (xxxx) — REST endpoint applies toDisplay()
           const generated = res.body;
           sampleNumberRef.current = generated;
+          clearTimeout(sampleNumberCheckTimer.current);
           if (setChanged) {
             setChanged((prev) => ({
               ...prev,
@@ -80,10 +87,27 @@ const AddOrder = (props) => {
   };
 
   const handleSampleNoValidationOnChange = (value) => {
+    clearTimeout(sampleNumberCheckTimer.current);
     if (!value) {
       setSampleNumberError("");
       return;
     }
+    // Typed numbers are MANUAL: exactly 5 digits, so they can never look like a
+    // generated 4-digit number. Checked locally before asking the server.
+    if (!MANUAL_SAMPLE_NUMBER_PATTERN.test(value.trim())) {
+      setSampleNumberError(
+        intl.formatMessage({ id: "sample.number.manual.invalid" }),
+      );
+      return;
+    }
+    setSampleNumberError("");
+    sampleNumberCheckTimer.current = setTimeout(
+      () => checkSampleNumberOnServer(value),
+      SAMPLE_NUMBER_CHECK_DELAY_MS,
+    );
+  };
+
+  const checkSampleNumberOnServer = (value) => {
     getFromOpenElisServer(
       "/rest/SampleEntryAccessionNumberValidation?ignoreYear=false&ignoreUsage=false" +
         "&field=sampleNumber&format=DAILY_SAMPLE_NUMBER" +
@@ -134,6 +158,7 @@ const AddOrder = (props) => {
     window.scrollTo(0, 0);
     return () => {
       componentMounted.current = false;
+      clearTimeout(sampleNumberCheckTimer.current);
     };
   }, []);
 
@@ -619,10 +644,16 @@ const AddOrder = (props) => {
                   name="sampleNumber"
                   labelText={
                     <>
-                      Sample No. <span className="requiredlabel">*</span>
+                      <FormattedMessage id="sample.number.label.short" />{" "}
+                      <span className="requiredlabel">*</span>
                     </>
                   }
-                  placeholder="e.g. 060001 or LAB01"
+                  placeholder={intl.formatMessage({
+                    id: "sample.number.placeholder",
+                  })}
+                  helperText={intl.formatMessage({
+                    id: "sample.number.manual.helper",
+                  })}
                   value={orderFormValues?.sampleOrderItems?.sampleNumber || ""}
                   onChange={handleSampleNo}
                   invalid={
@@ -642,7 +673,7 @@ const AddOrder = (props) => {
                     href="#"
                     onClick={handleSampleNoGeneration}
                   >
-                    Generate Sample No.
+                    <FormattedMessage id="sample.number.generate" />
                   </Link>
                 </div>
               </div>
