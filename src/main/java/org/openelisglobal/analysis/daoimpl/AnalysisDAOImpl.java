@@ -1987,4 +1987,55 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             throw new LIMSRuntimeException("Error in countDistinctSamplesForStatuses", e);
         }
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds)
+            throws LIMSRuntimeException {
+        if (sampleIds == null || sampleIds.isEmpty() || statusIds == null || statusIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            List<Integer> intSampleIds = sampleIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+            List<Integer> intStatusIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+
+            String hql = "from Analysis a where a.sampleItem.sample.id in (:sampleIds) and a.statusId in (:statusIds)";
+            Query<Analysis> query = entityManager.unwrap(Session.class).createQuery(hql, Analysis.class);
+            query.setParameterList("sampleIds", intSampleIds);
+            query.setParameterList("statusIds", intStatusIds);
+            return query.list();
+        } catch (RuntimeException e) {
+            handleException(e, "getAnalysesForSampleIdsAndStatusIds");
+            return new ArrayList<>();
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds)
+            throws LIMSRuntimeException {
+        java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+        if (sampleIds == null || sampleIds.isEmpty()) {
+            return counts;
+        }
+        try {
+            List<Integer> intSampleIds = sampleIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+            String sql = "SELECT si.samp_id, COUNT(*)" + " FROM analysis a"
+                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " WHERE si.samp_id IN (:sampleIds)"
+                    + " GROUP BY si.samp_id";
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql).setParameter("sampleIds",
+                    intSampleIds);
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = query.getResultList();
+            for (Object[] row : rows) {
+                if (row[0] != null && row[1] != null) {
+                    counts.put(String.valueOf(row[0]), ((Number) row[1]).intValue());
+                }
+            }
+            return counts;
+        } catch (Exception e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in getAnalysisCountBySampleIds", e);
+        }
+    }
 }

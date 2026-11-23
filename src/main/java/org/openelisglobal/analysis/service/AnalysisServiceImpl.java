@@ -818,4 +818,16 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
         long totalCount = baseObjectDAO.countDistinctSamplesForStatuses(statusIds, search);
         return new AnalysisService.PagedSampleIds(sampleIds, totalCount, page, pageSize);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds) {
+        return baseObjectDAO.getAnalysesForSampleIdsAndStatusIds(sampleIds, statusIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds) {
+        return baseObjectDAO.getAnalysisCountBySampleIds(sampleIds);
+    }
 }

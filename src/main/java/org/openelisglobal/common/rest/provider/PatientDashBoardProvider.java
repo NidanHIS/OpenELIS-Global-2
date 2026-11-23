@@ -817,34 +817,25 @@ public class PatientDashBoardProvider {
         List<OrderDisplayBean> items = new ArrayList<>();
 
         if (!sampleIds.isEmpty()) {
-            // Scope the full-status fetches to only the sample IDs on this page.
-            // We fetch all analyses for the relevant statuses and then filter by
-            // the page's sample IDs — this keeps us within proven HQL patterns
-            // and avoids introducing a new batch-by-sample-id query.
-            Set<String> sampleIdSet = new HashSet<>(sampleIds);
+            String notStartedId = iStatusService.getStatusID(AnalysisStatus.NotStarted);
+            String techAcceptanceId = iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance);
+            String finalizedId = iStatusService.getStatusID(AnalysisStatus.Finalized);
 
-            List<String> activeStatusIds = new ArrayList<>();
-            activeStatusIds.add(iStatusService.getStatusID(AnalysisStatus.NotStarted));
-            activeStatusIds.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+            List<Analysis> pageAnalyses = analysisService.getAnalysesForSampleIdsAndStatusIds(sampleIds, allStatusIds);
 
-            List<String> finalizedStatusIds = new ArrayList<>();
-            finalizedStatusIds.add(iStatusService.getStatusID(AnalysisStatus.Finalized));
-
-            List<Analysis> activeAnalyses = analysisService.getAnalysesForStatusIds(activeStatusIds);
-            List<Analysis> finalizedAnalyses = analysisService.getAnalysesForStatusIds(finalizedStatusIds);
-
-            // Filter to only the sample IDs on this page
-            List<Analysis> pageActiveAnalyses = filterAnalysesBySampleIds(activeAnalyses, sampleIdSet);
-            List<Analysis> pageFinalizedAnalyses = filterAnalysesBySampleIds(finalizedAnalyses, sampleIdSet);
-
-            // Split active into pendingResult / pendingValidation
             List<Analysis> pendingResult = new ArrayList<>();
             List<Analysis> pendingValidation = new ArrayList<>();
-            for (Analysis a : pageActiveAnalyses) {
-                if (iStatusService.getStatusID(AnalysisStatus.NotStarted).equals(a.getStatusId())) {
+            List<Analysis> pageFinalizedAnalyses = new ArrayList<>();
+            for (Analysis a : pageAnalyses) {
+                if (a == null) {
+                    continue;
+                }
+                if (notStartedId.equals(a.getStatusId())) {
                     pendingResult.add(a);
-                } else {
+                } else if (techAcceptanceId.equals(a.getStatusId())) {
                     pendingValidation.add(a);
+                } else if (finalizedId.equals(a.getStatusId())) {
+                    pageFinalizedAnalyses.add(a);
                 }
             }
 
@@ -893,33 +884,10 @@ public class PatientDashBoardProvider {
                 items.addAll(finalizedMap.values());
             }
 
-            // Apply true total test count per sample (same logic as getAllGroupedOrders)
-            // Build accessionNumber -> sampleId map from page analyses
-            Map<String, String> accessionToSampleId = new LinkedHashMap<>();
-            List<Analysis> allPageAnalyses = new ArrayList<>();
-            allPageAnalyses.addAll(pageActiveAnalyses);
-            allPageAnalyses.addAll(pageFinalizedAnalyses);
-            for (Analysis a : allPageAnalyses) {
-                if (a == null)
-                    continue;
-                Sample s = a.getSampleItem() != null ? a.getSampleItem().getSample() : null;
-                if (s != null && s.getAccessionNumber() != null && s.getId() != null) {
-                    accessionToSampleId.putIfAbsent(s.getAccessionNumber().trim(), s.getId());
-                }
-            }
-            // One query per unique sample on this page (bounded by pageSize, max 100)
-            Map<String, Integer> accessionToTotalCount = new LinkedHashMap<>();
-            for (Map.Entry<String, String> entry : accessionToSampleId.entrySet()) {
-                List<Analysis> allForSample = analysisService.getAnalysesBySampleId(entry.getValue());
-                accessionToTotalCount.put(entry.getKey(), allForSample != null ? allForSample.size() : 0);
-            }
-            for (OrderDisplayBean bean : items) {
-                String key = bean.getLabNumber() != null ? bean.getLabNumber().trim() : "";
-                Integer total = accessionToTotalCount.get(key);
-                if (total != null) {
-                    bean.setTestCount(total);
-                }
-            }
+            // Apply true total test count per sample in a single grouped query
+            Map<String, String> accessionToSampleId = buildAccessionToSampleIdMap(pageAnalyses);
+            applyTotalTestCounts(items, sampleIds, accessionToSampleId);
+            sortItemsBySampleIdOrder(items, sampleIds, accessionToSampleId);
         }
 
         PagedGroupedOrdersResponse response = new PagedGroupedOrdersResponse(items, pagedIds.getTotalCount(),
@@ -966,39 +934,16 @@ public class PatientDashBoardProvider {
         List<OrderDisplayBean> items = new ArrayList<>();
 
         if (!sampleIds.isEmpty()) {
-            Set<String> sampleIdSet = new HashSet<>(sampleIds);
-
-            // Fetch all TechnicalAcceptance analyses, then scope to this page's samples.
-            List<Analysis> allValidationAnalyses = analysisService.getAnalysesForStatusIds(statusIds);
-            List<Analysis> pageAnalyses = filterAnalysesBySampleIds(allValidationAnalyses, sampleIdSet);
+            List<Analysis> pageAnalyses = analysisService.getAnalysesForSampleIdsAndStatusIds(sampleIds, statusIds);
 
             // All analyses on this page are pending-validation — no pendingResult split
             // needed.
             List<Analysis> pendingResult = new ArrayList<>();
             items = convertAnalysesToGroupedOrderBean(pendingResult, pageAnalyses);
 
-            // Apply true total test count per sample (bounded by pageSize, max 100).
-            Map<String, String> accessionToSampleId = new LinkedHashMap<>();
-            for (Analysis a : pageAnalyses) {
-                if (a == null)
-                    continue;
-                Sample s = a.getSampleItem() != null ? a.getSampleItem().getSample() : null;
-                if (s != null && s.getAccessionNumber() != null && s.getId() != null) {
-                    accessionToSampleId.putIfAbsent(s.getAccessionNumber().trim(), s.getId());
-                }
-            }
-            Map<String, Integer> accessionToTotalCount = new LinkedHashMap<>();
-            for (Map.Entry<String, String> entry : accessionToSampleId.entrySet()) {
-                List<Analysis> allForSample = analysisService.getAnalysesBySampleId(entry.getValue());
-                accessionToTotalCount.put(entry.getKey(), allForSample != null ? allForSample.size() : 0);
-            }
-            for (OrderDisplayBean bean : items) {
-                String key = bean.getLabNumber() != null ? bean.getLabNumber().trim() : "";
-                Integer total = accessionToTotalCount.get(key);
-                if (total != null) {
-                    bean.setTestCount(total);
-                }
-            }
+            Map<String, String> accessionToSampleId = buildAccessionToSampleIdMap(pageAnalyses);
+            applyTotalTestCounts(items, sampleIds, accessionToSampleId);
+            sortItemsBySampleIdOrder(items, sampleIds, accessionToSampleId);
         }
 
         PagedGroupedOrdersResponse response = new PagedGroupedOrdersResponse(items, pagedIds.getTotalCount(),
@@ -1007,25 +952,48 @@ public class PatientDashBoardProvider {
         return ResponseEntity.ok(response);
     }
 
-    /**
-     * Filters a list of analyses to only those whose sample ID is in the given set.
-     * Used by {@link #getGroupedOrdersPaged} to scope the full-status-fetch down to
-     * the current page's sample IDs.
-     */
-    private List<Analysis> filterAnalysesBySampleIds(List<Analysis> analyses, Set<String> sampleIdSet) {
-        if (analyses == null || sampleIdSet == null || sampleIdSet.isEmpty()) {
-            return new ArrayList<>();
-        }
-        List<Analysis> filtered = new ArrayList<>();
+    private Map<String, String> buildAccessionToSampleIdMap(List<Analysis> analyses) {
+        Map<String, String> accessionToSampleId = new LinkedHashMap<>();
         for (Analysis a : analyses) {
-            if (a == null)
+            if (a == null) {
                 continue;
+            }
             Sample s = a.getSampleItem() != null ? a.getSampleItem().getSample() : null;
-            if (s != null && s.getId() != null && sampleIdSet.contains(s.getId())) {
-                filtered.add(a);
+            if (s != null && s.getAccessionNumber() != null && s.getId() != null) {
+                accessionToSampleId.putIfAbsent(s.getAccessionNumber().trim(), s.getId());
             }
         }
-        return filtered;
+        return accessionToSampleId;
+    }
+
+    private void applyTotalTestCounts(List<OrderDisplayBean> items, List<String> sampleIds,
+            Map<String, String> accessionToSampleId) {
+        Map<String, Integer> sampleIdToTotalCount = analysisService.getAnalysisCountBySampleIds(sampleIds);
+        for (OrderDisplayBean bean : items) {
+            String key = bean.getLabNumber() != null ? bean.getLabNumber().trim() : "";
+            String sampleId = accessionToSampleId.get(key);
+            Integer total = sampleId != null ? sampleIdToTotalCount.get(sampleId) : null;
+            if (total != null) {
+                bean.setTestCount(total);
+            }
+        }
+    }
+
+    private void sortItemsBySampleIdOrder(List<OrderDisplayBean> items, List<String> orderedSampleIds,
+            Map<String, String> accessionToSampleId) {
+        Map<String, Integer> rankBySampleId = new HashMap<>();
+        for (int i = 0; i < orderedSampleIds.size(); i++) {
+            rankBySampleId.putIfAbsent(orderedSampleIds.get(i), i);
+        }
+        items.sort((a, b) -> {
+            String sampleIdA = a.getLabNumber() != null ? accessionToSampleId.get(a.getLabNumber().trim()) : null;
+            String sampleIdB = b.getLabNumber() != null ? accessionToSampleId.get(b.getLabNumber().trim()) : null;
+            int rankA = sampleIdA != null ? rankBySampleId.getOrDefault(sampleIdA, Integer.MAX_VALUE)
+                    : Integer.MAX_VALUE;
+            int rankB = sampleIdB != null ? rankBySampleId.getOrDefault(sampleIdB, Integer.MAX_VALUE)
+                    : Integer.MAX_VALUE;
+            return Integer.compare(rankA, rankB);
+        });
     }
 
     /** Response envelope for the paginated grouped-orders endpoint. */

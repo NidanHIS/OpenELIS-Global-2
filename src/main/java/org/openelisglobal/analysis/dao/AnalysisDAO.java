@@ -297,4 +297,9 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
      * @return count of distinct samples
      */
     long countDistinctSamplesForStatuses(List<String> statusIds, String search) throws LIMSRuntimeException;
+
+    List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds)
+            throws LIMSRuntimeException;
+
+    java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds) throws LIMSRuntimeException;
 }

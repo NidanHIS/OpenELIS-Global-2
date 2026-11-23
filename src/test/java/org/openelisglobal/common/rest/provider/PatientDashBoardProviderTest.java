@@ -1,0 +1,147 @@
+package org.openelisglobal.common.rest.provider;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.mockito.Mock;
+import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.rest.provider.bean.homedashboard.OrderDisplayBean;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.patient.service.PatientService;
+import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.samplehuman.service.SampleHumanService;
+import org.openelisglobal.sampleitem.valueholder.SampleItem;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
+
+@RunWith(MockitoJUnitRunner.class)
+public class PatientDashBoardProviderTest {
+
+    @Mock
+    private AnalysisService analysisService;
+
+    @Mock
+    private IStatusService statusService;
+
+    @Mock
+    private SampleHumanService sampleHumanService;
+
+    @Mock
+    private PatientService patientService;
+
+    private PatientDashBoardProvider provider;
+
+    @Before
+    public void setUp() {
+        provider = new PatientDashBoardProvider();
+        ReflectionTestUtils.setField(provider, "analysisService", analysisService);
+        ReflectionTestUtils.setField(provider, "iStatusService", statusService);
+        ReflectionTestUtils.setField(provider, "sampleHumanService", sampleHumanService);
+        ReflectionTestUtils.setField(provider, "patientService", patientService);
+
+        when(statusService.getStatusID(AnalysisStatus.NotStarted)).thenReturn("4");
+        when(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance)).thenReturn("13");
+        when(statusService.getStatusID(AnalysisStatus.Finalized)).thenReturn("6");
+    }
+
+    private Analysis makeAnalysis(String analysisId, String sampleId, String accession, String statusId) {
+        Sample sample = new Sample();
+        sample.setId(sampleId);
+        sample.setAccessionNumber(accession);
+        SampleItem si = new SampleItem();
+        si.setSample(sample);
+        Analysis a = new Analysis();
+        a.setId(analysisId);
+        a.setStatusId(statusId);
+        a.setSampleItem(si);
+        return a;
+    }
+
+    @Test
+    public void getGroupedOrdersPaged_usesScopedQueryPreservesAccessionDescOrderAndCounts() {
+        // Sample 200 (ACC-0002, finalized) should appear BEFORE Sample 100 (ACC-0001,
+        // active)
+        List<String> orderedSampleIds = Arrays.asList("200", "100");
+        AnalysisService.PagedSampleIds pagedIds = new AnalysisService.PagedSampleIds(orderedSampleIds, 2L, 1, 10);
+        when(analysisService.getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(1), eq(10), eq(null)))
+                .thenReturn(pagedIds);
+
+        Analysis aActive = makeAnalysis("1", "100", "ACC-0001", "4");
+        Analysis aFinalized = makeAnalysis("2", "200", "ACC-0002", "6");
+        when(analysisService.getAnalysesForSampleIdsAndStatusIds(eq(orderedSampleIds),
+                eq(Arrays.asList("4", "13", "6")))).thenReturn(Arrays.asList(aActive, aFinalized));
+
+        Map<String, Integer> counts = new HashMap<>();
+        counts.put("100", 4);
+        counts.put("200", 2);
+        when(analysisService.getAnalysisCountBySampleIds(orderedSampleIds)).thenReturn(counts);
+
+        ResponseEntity<PatientDashBoardProvider.PagedGroupedOrdersResponse> resp = provider.getGroupedOrdersPaged(1, 10,
+                null);
+
+        assertEquals(200, resp.getStatusCode().value());
+        List<OrderDisplayBean> items = resp.getBody().getItems();
+        assertEquals(2, items.size());
+        // Order must match orderedSampleIds (200 then 100), NOT active-first
+        assertEquals("ACC-0002", items.get(0).getLabNumber());
+        assertTrue(items.get(0).isCompleted());
+        assertEquals(2, items.get(0).getTestCount());
+
+        assertEquals("ACC-0001", items.get(1).getLabNumber());
+        assertFalse(items.get(1).isCompleted());
+        assertEquals(4, items.get(1).getTestCount());
+
+        verify(analysisService, never()).getAnalysesForStatusIds(anyList());
+        verify(analysisService, never()).getAnalysesBySampleId(any());
+    }
+
+    @Test
+    public void getValidationOrdersPaged_usesScopedQueryAndPreservesOrder() {
+        List<String> orderedSampleIds = Arrays.asList("300", "200");
+        AnalysisService.PagedSampleIds pagedIds = new AnalysisService.PagedSampleIds(orderedSampleIds, 2L, 1, 10);
+        when(analysisService.getPagedSampleIdsForStatuses(eq(Collections.singletonList("13")), eq(1), eq(10), eq(null)))
+                .thenReturn(pagedIds);
+
+        Analysis a1 = makeAnalysis("10", "200", "ACC-0002", "13");
+        Analysis a2 = makeAnalysis("11", "300", "ACC-0003", "13");
+        when(analysisService.getAnalysesForSampleIdsAndStatusIds(eq(orderedSampleIds),
+                eq(Collections.singletonList("13")))).thenReturn(Arrays.asList(a1, a2));
+
+        Map<String, Integer> counts = new HashMap<>();
+        counts.put("200", 3);
+        counts.put("300", 7);
+        when(analysisService.getAnalysisCountBySampleIds(orderedSampleIds)).thenReturn(counts);
+
+        ResponseEntity<PatientDashBoardProvider.PagedGroupedOrdersResponse> resp = provider.getValidationOrdersPaged(1,
+                10, null);
+
+        assertEquals(200, resp.getStatusCode().value());
+        List<OrderDisplayBean> items = resp.getBody().getItems();
+        assertEquals(2, items.size());
+        assertEquals("ACC-0003", items.get(0).getLabNumber());
+        assertEquals(7, items.get(0).getTestCount());
+        assertEquals("ACC-0002", items.get(1).getLabNumber());
+        assertEquals(3, items.get(1).getTestCount());
+
+        verify(analysisService, never()).getAnalysesForStatusIds(anyList());
+        verify(analysisService, never()).getAnalysesBySampleId(any());
+    }
+}

@@ -258,6 +258,10 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
      */
     PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize, String search);
 
+    List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds);
+
+    java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds);
+
     /**
      * Immutable result wrapper returned by {@link #getPagedSampleIdsForStatuses}.
      *
