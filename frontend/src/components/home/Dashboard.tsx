@@ -28,6 +28,7 @@ import {
 } from "@carbon/react";
 import "./Dashboard.css";
 import { Minimize, Maximize, ArrowLeft, ArrowRight } from "@carbon/react/icons";
+import DashboardPager from "./DashboardPager";
 import { Copy, CheckmarkFilled, Printer } from "@carbon/icons-react";
 import {
   useState,
@@ -193,11 +194,9 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
     );
   }, []);
   const [workflowSummary, setWorkflowSummary] = useState<{
-    orderCount: number;
     patientCount: number;
     pendingResultCount: number;
     pendingValidationCount: number;
-    testCount: number;
   } | null>(null);
   const [nextPage, setNextPage] = useState(null);
   const [previousPage, setPreviousPage] = useState(null);
@@ -487,11 +486,9 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
       .then((res: any) => {
         if (!controller.signal.aborted && componentMounted.current && res) {
           setWorkflowSummary({
-            orderCount: Number(res.orderCount) || 0,
             patientCount: Number(res.patientCount) || 0,
             pendingResultCount: Number(res.pendingResultCount) || 0,
             pendingValidationCount: Number(res.pendingValidationCount) || 0,
-            testCount: Number(res.testCount) || 0,
           });
         }
       })
@@ -1201,15 +1198,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
   }, [backlogTableData, rightSearch]);
 
   // Workflow summary counters
-  const workflowOrderCount = useMemo(
-    () =>
-      new Set(
-        sectionFilteredData
-          .map((i) => String(i.labNumber ?? i.id ?? ""))
-          .filter(Boolean),
-      ).size,
-    [sectionFilteredData],
-  );
   const workflowPatientCount = useMemo(
     () =>
       new Set(
@@ -1235,55 +1223,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
       ),
     [sectionFilteredData],
   );
-  const workflowTestCount = useMemo(
-    () =>
-      sectionFilteredData.reduce((t, i) => {
-        const tc = Number(i.testCount);
-        const prc = Number(i.pendingResultCount) || 0;
-        const pvc = Number(i.pendingValidationCount) || 0;
-        // Use testCount if it's a real positive number (covers both active and
-        // completed orders now that the backend sets it correctly).
-        // Fall back to prc+pvc for legacy data that may lack testCount.
-        // No || 1 fallback - a 0 count is valid and should show as 0.
-        return t + (Number.isFinite(tc) && tc > 0 ? tc : prc + pvc);
-      }, 0),
-    [sectionFilteredData],
-  );
-
-  const leftBacklogOrderCount = useMemo(
-    () => backlogTableData.length,
-    [backlogTableData],
-  );
-  const leftBacklogPatientCount = useMemo(
-    () =>
-      new Set(backlogTableData.map((item) => item.patientId).filter(Boolean))
-        .size,
-    [backlogTableData],
-  );
   const isSplitView = isSplitLayout(selectedTile?.type);
-  const leftBacklogSummaryCards = [
-    {
-      label: "Backlog Orders",
-      value: isSplitView
-        ? (workflowSummary?.orderCount ?? 0)
-        : leftBacklogOrderCount,
-      color: "#5f7fa3",
-    },
-    {
-      label: "Patients in Backlog",
-      value: isSplitView
-        ? (workflowSummary?.patientCount ?? 0)
-        : leftBacklogPatientCount,
-      color: "#6c8b74",
-    },
-    {
-      label: "Total Backlog Items",
-      value: isSplitView
-        ? (workflowSummary?.orderCount ?? 0)
-        : leftBacklogOrderCount,
-      color: "#7f7b96",
-    },
-  ];
 
   const summaryCards = [
     {
@@ -1301,20 +1241,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
         ? (workflowSummary?.pendingValidationCount ?? 0)
         : workflowPendingValidationCount,
       color: "#5b8a8b",
-    },
-    {
-      label: intl.formatMessage({ id: "dashboard.table.total" }),
-      value: isSplitView
-        ? (workflowSummary?.testCount ?? 0)
-        : workflowTestCount,
-      color: "#6d88a8",
-    },
-    {
-      label: intl.formatMessage({ id: "dashboard.workflow.totalOrders" }),
-      value: isSplitView
-        ? (workflowSummary?.orderCount ?? 0)
-        : workflowOrderCount,
-      color: "#7f7b96",
     },
     {
       label: intl.formatMessage({ id: "dashboard.workflow.totalPatients" }),
@@ -1988,7 +1914,12 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
+                          <DashboardPager
+                            id="dashboard-left-1"
+                            page={leftPage}
+                            pageSize={leftPageSize}
+                            pageSizes={[10, 20, 50, 100]}
+                            totalItems={leftTotalCount}
                             onChange={({ page: p, pageSize: ps }) => {
                               setLeftQuery((prev) => ({
                                 ...prev,
@@ -1996,46 +1927,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                                 pageSize: ps,
                               }));
                             }}
-                            page={leftPage}
-                            pageSize={leftPageSize}
-                            pageSizes={[10, 20, 50, 100]}
-                            totalItems={leftTotalCount}
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
-                            }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
                           />
                         </>
                       ) : (
@@ -2162,7 +2053,12 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
+                          <DashboardPager
+                            id="dashboard-left-2"
+                            page={leftPage}
+                            pageSize={leftPageSize}
+                            pageSizes={[10, 20, 50, 100]}
+                            totalItems={leftTotalCount}
                             onChange={({ page: p, pageSize: ps }) => {
                               setLeftQuery((prev) => ({
                                 ...prev,
@@ -2170,46 +2066,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                                 pageSize: ps,
                               }));
                             }}
-                            page={leftPage}
-                            pageSize={leftPageSize}
-                            pageSizes={[10, 20, 50, 100]}
-                            totalItems={leftTotalCount}
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
-                            }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
                           />
                         </>
                       )}
@@ -2403,14 +2259,8 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
-                            onChange={({ page: p, pageSize: ps }) => {
-                              setRightQuery((prev) => ({
-                                ...prev,
-                                page: p,
-                                pageSize: ps,
-                              }));
-                            }}
+                          <DashboardPager
+                            id="dashboard-right-3"
                             page={rightPage}
                             pageSize={rightPageSize}
                             pageSizes={[10, 20, 50, 100]}
@@ -2419,42 +2269,13 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                                 ? rightTotalCount
                                 : filteredRightData.length
                             }
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
-                            }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
+                            onChange={({ page: p, pageSize: ps }) => {
+                              setRightQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
+                            }}
                           />
                         </>
                       ) : (
@@ -2528,14 +2349,8 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
-                            onChange={({ page: p, pageSize: ps }) => {
-                              setRightQuery((prev) => ({
-                                ...prev,
-                                page: p,
-                                pageSize: ps,
-                              }));
-                            }}
+                          <DashboardPager
+                            id="dashboard-right-4"
                             page={rightPage}
                             pageSize={rightPageSize}
                             pageSizes={[10, 20, 50, 100]}
@@ -2544,42 +2359,13 @@ const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
                                 ? rightTotalCount
                                 : filteredBacklogData.length
                             }
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
-                            }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
+                            onChange={({ page: p, pageSize: ps }) => {
+                              setRightQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
+                            }}
                           />
                         </>
                       )}

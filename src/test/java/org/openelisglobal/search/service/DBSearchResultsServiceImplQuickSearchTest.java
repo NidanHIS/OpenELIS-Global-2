@@ -84,12 +84,12 @@ public class DBSearchResultsServiceImplQuickSearchTest {
     }
 
     @Test
-    public void quickSearch_redirectsMergedPatientToPrimaryAndDeduplicatesInOrder() {
-        // Patient 10 is merged into primary 20; both 10 and 20 appear in raw results
+    public void quickSearch_identifierMatch_redirectsMergedPatientToPrimaryAndDeduplicatesInOrder() {
+        // FR-015: patient 10 (merged into 20) matched by its national ID "NID-10"
         PatientSearchResults merged = makePatient(10, "Ram", "Old");
         PatientSearchResults primary = makePatient(20, "Ram", "Sharma");
         PatientSearchResults other = makePatient(30, "Sita", "Sharma");
-        when(searchResultsDAO.quickSearch("ram", 21)).thenReturn(Arrays.asList(merged, primary, other));
+        when(searchResultsDAO.quickSearch("NID-10", 21)).thenReturn(Arrays.asList(merged, primary, other));
 
         Map<String, String> mergedMap = new HashMap<>();
         mergedMap.put("10", "20");
@@ -99,11 +99,30 @@ public class DBSearchResultsServiceImplQuickSearchTest {
         primaries.put("20", primary);
         when(searchResultsDAO.getSearchResultsByPatientIds(Collections.singletonList("20"))).thenReturn(primaries);
 
-        SearchResultsService.QuickSearchResult res = service.quickSearch("ram", 20);
+        SearchResultsService.QuickSearchResult res = service.quickSearch("NID-10", 20);
 
         assertFalse(res.isHasMore());
         assertEquals(2, res.getItems().size());
         assertEquals("20", res.getItems().get(0).getPatientID());
         assertEquals("30", res.getItems().get(1).getPatientID());
+    }
+
+    @Test
+    public void quickSearch_nameMatch_showsMergedPatientItselfWithoutRedirect() {
+        // FR-015: a name match must not swap in a differently-named primary patient
+        PatientSearchResults merged = makePatient(10, "Sita", "Shrestha");
+        PatientSearchResults other = makePatient(30, "Sita", "Sharma");
+        when(searchResultsDAO.quickSearch("sita", 21)).thenReturn(Arrays.asList(merged, other));
+
+        Map<String, String> mergedMap = new HashMap<>();
+        mergedMap.put("10", "20");
+        when(searchResultsDAO.getMergedIntoPatientIds(Arrays.asList("10", "30"))).thenReturn(mergedMap);
+
+        SearchResultsService.QuickSearchResult res = service.quickSearch("sita", 20);
+
+        assertEquals(2, res.getItems().size());
+        assertEquals("10", res.getItems().get(0).getPatientID());
+        assertEquals("30", res.getItems().get(1).getPatientID());
+        verify(searchResultsDAO, never()).getSearchResultsByPatientIds(anyList());
     }
 }

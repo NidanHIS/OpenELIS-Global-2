@@ -811,6 +811,13 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     @Transactional(readOnly = true)
     public AnalysisService.PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize,
             String search, Timestamp dateFrom, Timestamp dateTo) {
+        return getPagedSampleIdsForStatuses(statusIds, page, pageSize, search, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AnalysisService.PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize,
+            String search, Timestamp dateFrom, Timestamp dateTo, AnalysisService.FinalizedSince recentlyFinalized) {
         // Defensive bounds — same pattern as IncomingOrderServiceImpl.getOrdersPage
         if (page < 1)
             page = 1;
@@ -821,8 +828,9 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
 
         int offset = (page - 1) * pageSize;
         List<String> sampleIds = baseObjectDAO.getPagedDistinctSampleIdsForStatuses(statusIds, offset, pageSize, search,
-                dateFrom, dateTo);
-        long totalCount = baseObjectDAO.countDistinctSamplesForStatuses(statusIds, search, dateFrom, dateTo);
+                dateFrom, dateTo, recentlyFinalized);
+        long totalCount = baseObjectDAO.countDistinctSamplesForStatuses(statusIds, search, dateFrom, dateTo,
+                recentlyFinalized);
         return new AnalysisService.PagedSampleIds(sampleIds, totalCount, page, pageSize);
     }
 
@@ -842,7 +850,15 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     @Transactional(readOnly = true)
     public AnalysisService.WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId,
             String techAcceptanceStatusId, Timestamp dateFrom, Timestamp dateTo) {
-        return baseObjectDAO.getWorkflowSummary(statusIds, notStartedStatusId, techAcceptanceStatusId, dateFrom,
-                dateTo);
+        return getWorkflowSummary(statusIds, notStartedStatusId, techAcceptanceStatusId, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AnalysisService.WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId,
+            String techAcceptanceStatusId, Timestamp dateFrom, Timestamp dateTo,
+            AnalysisService.FinalizedSince recentlyFinalized) {
+        return baseObjectDAO.getWorkflowSummary(statusIds, notStartedStatusId, techAcceptanceStatusId, dateFrom, dateTo,
+                recentlyFinalized);
     }
 }

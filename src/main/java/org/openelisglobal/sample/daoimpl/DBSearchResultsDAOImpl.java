@@ -28,6 +28,7 @@ import org.openelisglobal.common.provider.query.PatientSearchResults;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.LikeSearchUtil;
 import org.openelisglobal.patientidentitytype.util.PatientIdentityTypeMap;
 import org.openelisglobal.sample.dao.SearchResultsDAO;
 import org.springframework.context.annotation.Primary;
@@ -448,7 +449,10 @@ public class DBSearchResultsDAOImpl implements SearchResultsDAO {
             return new ArrayList<>();
         }
         String trimmed = query.trim();
-        String lowerLike = "%" + trimmed.toLowerCase() + "%";
+        String lowerLike = LikeSearchUtil.containsPattern(trimmed);
+        if (lowerLike == null) {
+            return new ArrayList<>();
+        }
         String formattedDob = getFormatedDOB(trimmed);
         boolean hasFormattedDob = !GenericValidator.isBlankOrNull(formattedDob);
 
@@ -461,10 +465,20 @@ public class DBSearchResultsDAOImpl implements SearchResultsDAO {
                 + " left join patient_identity piSN on piSN.patient_id = p.id and piSN.identity_type_id = :subjectNumberId"
                 + " left join patient_identity piGUID on piGUID.patient_id = p.id and piGUID.identity_type_id = :guidId"
                 + " where (" + " lower(pr.first_name) LIKE :q" + " OR lower(pr.last_name) LIKE :q"
+                + " OR lower(pr.middle_name) LIKE :q"
                 + " OR lower(coalesce(pr.first_name, '') || ' ' || coalesce(pr.last_name, '')) LIKE :q"
                 + " OR lower(coalesce(pr.last_name, '') || ' ' || coalesce(pr.first_name, '')) LIKE :q"
-                + " OR lower(p.national_id) LIKE :q" + " OR lower(piSN.identity_data) LIKE :q"
-                + " OR pr.primary_phone LIKE :q" + " OR p.entered_birth_date LIKE :q");
+                + " OR lower(coalesce(pr.first_name, '') || ' ' || coalesce(pr.middle_name, '') || ' '"
+                + " || coalesce(pr.last_name, '')) LIKE :q"
+                + " OR lower(coalesce(pr.last_name, '') || ' ' || coalesce(pr.first_name, '') || ' '"
+                + " || coalesce(pr.middle_name, '')) LIKE :q" + " OR lower(p.national_id) LIKE :q"
+                + " OR lower(piSN.identity_data) LIKE :q" + " OR pr.primary_phone LIKE :q"
+                + " OR p.entered_birth_date LIKE :q"
+                // Exact (full) lab number only: an equality IN-list on the unique
+                // accession_number index, so a lab number finds its patient instantly and
+                // never mixes partial digit matches into name / ID searches.
+                + " OR p.id IN (SELECT sh.patient_id FROM sample_human sh"
+                + " JOIN sample s ON s.id = sh.samp_id WHERE s.accession_number IN (:labNumbers))");
         if (hasFormattedDob) {
             sql.append(" OR p.entered_birth_date LIKE :dobFormatted");
         }
@@ -480,6 +494,7 @@ public class DBSearchResultsDAOImpl implements SearchResultsDAO {
             nativeQuery.setParameter(ID_TYPE_FOR_GUID,
                     Integer.valueOf(PatientIdentityTypeMap.getInstance().getIDForType("GUID")));
             nativeQuery.setParameter("q", lowerLike);
+            nativeQuery.setParameterList("labNumbers", exactLabNumberCandidates(trimmed));
             if (hasFormattedDob) {
                 nativeQuery.setParameter("dobFormatted", "%" + formattedDob + "%");
             }
@@ -496,6 +511,20 @@ public class DBSearchResultsDAOImpl implements SearchResultsDAO {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in DBSearchResultsDAOImpl quickSearch()", e);
         }
+    }
+
+    /**
+     * Spellings of a typed/scanned lab number to compare exactly: as entered,
+     * upper-cased, and upper-cased without dashes (lab numbers are stored without
+     * the display dashes, e.g. DEV0126-0000000000123 -> DEV01260000000000123).
+     */
+    static List<String> exactLabNumberCandidates(String trimmed) {
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        candidates.add(trimmed);
+        String upper = trimmed.toUpperCase(java.util.Locale.ROOT);
+        candidates.add(upper);
+        candidates.add(upper.replace("-", ""));
+        return new ArrayList<>(candidates);
     }
 
     @Override

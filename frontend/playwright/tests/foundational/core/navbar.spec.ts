@@ -15,11 +15,11 @@ test.describe("Navbar (Header) actions", () => {
     await expect(page.locator("#search-Icon")).toBeVisible();
 
     await page.locator("#search-Icon").click();
-    await expect(page.locator("#searchItem")).toBeVisible();
+    await expect(page.locator("#searchItem-mobile")).toBeVisible();
 
     // Clicking again should close
     await page.locator("#search-Icon").click();
-    await expect(page.locator("#searchItem")).toBeHidden();
+    await expect(page.locator("#searchItem-mobile")).toBeHidden();
   });
 
   test("notifications icon opens notifications panel", async ({ page }) => {

@@ -61,11 +61,9 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     mockGetV2.mockImplementation((url: string) => {
       if (url.includes("/rest/home-dashboard/workflow-summary")) {
         return Promise.resolve({
-          orderCount: 42,
           patientCount: 30,
           pendingResultCount: 18,
           pendingValidationCount: 9,
-          testCount: 85,
         });
       }
       if (
@@ -186,7 +184,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     // Go to page 2 — must preserve search=ram+s
     mockGetV2.mockClear();
     const nextBtn = container.querySelector(
-      ".split-panel--right .cds--pagination__button--forward",
+      ".split-panel--right .dashboard-pager__nav .cds--pagination-nav__list-item:last-child button",
     ) as HTMLButtonElement;
     expect(nextBtn).toBeTruthy();
 
@@ -199,6 +197,35 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     expect(page2Calls.length).toBe(1);
     expect(page2Calls[0]).toContain("page=2");
     expect(page2Calls[0]).toContain("search=ram+s");
+  });
+
+  test("jump pager goes straight to a chosen page number and offers no full page list", async () => {
+    const { container } = renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const pager = container.querySelector(
+      ".split-panel--right .dashboard-pager",
+    ) as HTMLElement;
+    expect(pager).toBeTruthy();
+    // totalCount 25 / pageSize 10 => pages 1..3 as buttons, range text shown
+    expect(pager.textContent).toContain("1-10 of 25 items");
+    expect(pager.querySelector(".cds--pagination__control")).toBeNull();
+
+    mockGetV2.mockClear();
+    const page3 = pager.querySelector(
+      'button[data-page="3"]',
+    ) as HTMLButtonElement;
+    expect(page3).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(page3);
+      await Promise.resolve();
+    });
+
+    const calls = rightPanelCalls();
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toContain("page=3");
   });
 
   test("validation tile page 2 still hits validation-orders/paged", async () => {
@@ -219,7 +246,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
 
     mockGetV2.mockClear();
     const nextBtn = container.querySelector(
-      ".split-panel--right .cds--pagination__button--forward",
+      ".split-panel--right .dashboard-pager__nav .cds--pagination-nav__list-item:last-child button",
     ) as HTMLButtonElement;
     expect(nextBtn).toBeTruthy();
 
@@ -232,6 +259,27 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     expect(calls.length).toBe(1);
     expect(calls[0]).toContain("/rest/home-dashboard/validation-orders/paged");
     expect(calls[0]).toContain("page=2");
+  });
+
+  test("summary strip shows only Pending Results, Awaiting Validation, Total Patients and Completed Orders", async () => {
+    const { container } = renderDashboard();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const pills = Array.from(
+      container.querySelectorAll(".split-summary-pill"),
+    ).map((p) => [
+      p.querySelector(".split-summary-label")?.textContent,
+      p.querySelector(".split-summary-value")?.textContent,
+    ]);
+
+    expect(pills).toEqual([
+      ["Pending Results", "18"],
+      ["Awaiting Validation", "9"],
+      ["Total Patients", "30"],
+      ["Completed Orders", "2"],
+    ]);
   });
 
   test("mount fires exactly 1 left request and 1 workflow-summary request (Phase 3)", async () => {

@@ -36,6 +36,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.LikeSearchUtil;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.valueholder.OrderPriority;
@@ -1884,6 +1885,15 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     @Transactional(readOnly = true)
     public List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit,
             String search, Timestamp dateFrom, Timestamp dateTo) throws LIMSRuntimeException {
+        return getPagedDistinctSampleIdsForStatuses(statusIds, offset, limit, search, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit,
+            String search, Timestamp dateFrom, Timestamp dateTo,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException {
         if (statusIds == null || statusIds.isEmpty()) {
             return new java.util.ArrayList<>();
         }
@@ -1892,12 +1902,12 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             boolean hasSearch = search != null && !search.trim().isEmpty();
 
             StringBuilder sql = new StringBuilder("SELECT si.samp_id");
-            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo);
+            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo, recentlyFinalized);
             sql.append(" GROUP BY si.samp_id, s.accession_number" + " ORDER BY s.accession_number DESC");
 
             jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString()).setFirstResult(offset)
                     .setMaxResults(limit);
-            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo);
+            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo, recentlyFinalized);
 
             @SuppressWarnings("unchecked")
             List<Object> raw = query.getResultList();
@@ -1934,6 +1944,14 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     @Transactional(readOnly = true)
     public long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom,
             Timestamp dateTo) throws LIMSRuntimeException {
+        return countDistinctSamplesForStatuses(statusIds, search, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom,
+            Timestamp dateTo, org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException {
         if (statusIds == null || statusIds.isEmpty()) {
             return 0L;
         }
@@ -1942,10 +1960,10 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             boolean hasSearch = search != null && !search.trim().isEmpty();
 
             StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT si.samp_id)");
-            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo);
+            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo, recentlyFinalized);
 
             jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString());
-            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo);
+            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo, recentlyFinalized);
 
             Object result = query.getSingleResult();
             return result != null ? ((Number) result).longValue() : 0L;
@@ -1956,12 +1974,13 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     }
 
     private void appendDashboardSampleFromAndWhere(StringBuilder sql, boolean hasSearch, Timestamp dateFrom,
-            Timestamp dateTo) {
+            Timestamp dateTo, org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
         sql.append(" FROM analysis a" + " JOIN sample_item si ON si.id = a.sampitem_id"
                 + " JOIN sample s       ON s.id  = si.samp_id"
                 + " LEFT JOIN sample_human sh ON sh.samp_id    = si.samp_id"
                 + " LEFT JOIN patient      p  ON p.id          = sh.patient_id"
-                + " LEFT JOIN person       per ON per.id       = p.person_id" + " WHERE a.status_id IN (:statusIds)");
+                + " LEFT JOIN person       per ON per.id       = p.person_id");
+        sql.append(dashboardStatusWhere(recentlyFinalized));
 
         if (dateFrom != null) {
             sql.append(" AND s.received_date >= :dateFrom");
@@ -1973,10 +1992,14 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             sql.append(" AND (" + "s.accession_number ILIKE :search"
                     + " OR replace(lower(s.accession_number), '-', '') LIKE :accSearch"
                     + " OR p.national_id   ILIKE :search" + " OR per.last_name   ILIKE :search"
-                    + " OR per.first_name  ILIKE :search"
+                    + " OR per.first_name  ILIKE :search" + " OR per.middle_name ILIKE :search"
                     + " OR lower(coalesce(per.first_name, '') || ' ' || coalesce(per.last_name, '')) LIKE :search"
                     + " OR lower(coalesce(per.last_name, '') || ' ' || coalesce(per.first_name, '')) LIKE :search"
                     + " OR lower(coalesce(per.last_name, '') || ', ' || coalesce(per.first_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.first_name, '') || ' ' || coalesce(per.middle_name, '') || ' '"
+                    + " || coalesce(per.last_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.last_name, '') || ' ' || coalesce(per.first_name, '') || ' '"
+                    + " || coalesce(per.middle_name, '')) LIKE :search"
                     + " OR EXISTS (SELECT 1 FROM patient_identity pi2"
                     + " JOIN patient_identity_type pit2 ON pi2.identity_type_id = pit2.id"
                     + " WHERE pi2.patient_id = p.id AND pit2.identity_type = 'SUBJECT'"
@@ -1984,19 +2007,43 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
         }
     }
 
+    /**
+     * WHERE clause selecting the analyses that put a sample on the dashboard: one
+     * of {@code :statusIds}, or - when a recently-finalized window is given -
+     * finalized and released on/after {@code :finalizedSince}.
+     */
+    private static String dashboardStatusWhere(
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
+        if (recentlyFinalized == null) {
+            return " WHERE a.status_id IN (:statusIds)";
+        }
+        return " WHERE (a.status_id IN (:statusIds)"
+                + " OR (a.status_id = :finalizedId AND a.released_date >= :finalizedSince))";
+    }
+
+    private static void bindRecentlyFinalized(jakarta.persistence.Query query,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
+        if (recentlyFinalized != null) {
+            query.setParameter("finalizedId", Integer.parseInt(recentlyFinalized.getFinalizedStatusId()));
+            query.setParameter("finalizedSince", recentlyFinalized.getReleasedOnOrAfter());
+        }
+    }
+
     private void bindDashboardSampleParams(jakarta.persistence.Query query, List<Integer> intStatusIds, String search,
-            Timestamp dateFrom, Timestamp dateTo) {
+            Timestamp dateFrom, Timestamp dateTo,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
         query.setParameter("statusIds", intStatusIds);
+        bindRecentlyFinalized(query, recentlyFinalized);
         if (dateFrom != null) {
             query.setParameter("dateFrom", dateFrom);
         }
         if (dateTo != null) {
             query.setParameter("dateTo", dateTo);
         }
-        if (search != null && !search.trim().isEmpty()) {
-            String term = search.trim().toLowerCase();
-            query.setParameter("search", "%" + term + "%");
-            query.setParameter("accSearch", "%" + term.replace("-", "") + "%");
+        String term = LikeSearchUtil.normalize(search);
+        if (term != null) {
+            query.setParameter("search", "%" + LikeSearchUtil.escape(term) + "%");
+            query.setParameter("accSearch", "%" + LikeSearchUtil.escape(term.replace("-", "")) + "%");
         }
     }
 
@@ -2056,21 +2103,33 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     public org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(
             List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom,
             Timestamp dateTo) throws LIMSRuntimeException {
+        return getWorkflowSummary(statusIds, notStartedStatusId, techAcceptanceStatusId, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(
+            List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom,
+            Timestamp dateTo, org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException {
         if (statusIds == null || statusIds.isEmpty()) {
-            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(0L, 0L, 0L, 0L, 0L);
+            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(0L, 0L, 0L);
         }
         try {
             List<Integer> intStatusIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
             int notStartedInt = Integer.parseInt(notStartedStatusId);
             int techAcceptanceInt = Integer.parseInt(techAcceptanceStatusId);
 
-            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT si.samp_id),"
-                    + " COUNT(DISTINCT sh.patient_id),"
-                    + " COALESCE(SUM(CASE WHEN a.status_id = :notStartedId THEN 1 ELSE 0 END), 0),"
-                    + " COALESCE(SUM(CASE WHEN a.status_id = :techAcceptanceId THEN 1 ELSE 0 END), 0)," + " COUNT(a.id)"
-                    + " FROM analysis a" + " JOIN sample_item si ON si.id = a.sampitem_id"
-                    + " JOIN sample s ON s.id = si.samp_id" + " LEFT JOIN sample_human sh ON sh.samp_id = si.samp_id"
-                    + " WHERE a.status_id IN (:statusIds)");
+            // Every column needs its own alias: Hibernate rejects native queries whose
+            // auto-generated column names repeat (two unnamed COUNTs are both "count").
+            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT sh.patient_id) AS patient_count,"
+                    + " COALESCE(SUM(CASE WHEN a.status_id = :notStartedId THEN 1 ELSE 0 END), 0)"
+                    + " AS pending_result_count,"
+                    + " COALESCE(SUM(CASE WHEN a.status_id = :techAcceptanceId THEN 1 ELSE 0 END), 0)"
+                    + " AS pending_validation_count" + " FROM analysis a"
+                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " JOIN sample s ON s.id = si.samp_id"
+                    + " LEFT JOIN sample_human sh ON sh.samp_id = si.samp_id");
+            sql.append(dashboardStatusWhere(recentlyFinalized));
 
             if (dateFrom != null) {
                 sql.append(" AND s.received_date >= :dateFrom");
@@ -2082,6 +2141,7 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString())
                     .setParameter("statusIds", intStatusIds).setParameter("notStartedId", notStartedInt)
                     .setParameter("techAcceptanceId", techAcceptanceInt);
+            bindRecentlyFinalized(query, recentlyFinalized);
             if (dateFrom != null) {
                 query.setParameter("dateFrom", dateFrom);
             }
@@ -2090,13 +2150,11 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             }
 
             Object[] row = (Object[]) query.getSingleResult();
-            long orderCount = row != null && row[0] != null ? ((Number) row[0]).longValue() : 0L;
-            long patientCount = row != null && row[1] != null ? ((Number) row[1]).longValue() : 0L;
-            long pendingResultCount = row != null && row[2] != null ? ((Number) row[2]).longValue() : 0L;
-            long pendingValidationCount = row != null && row[3] != null ? ((Number) row[3]).longValue() : 0L;
-            long testCount = row != null && row[4] != null ? ((Number) row[4]).longValue() : 0L;
-            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(orderCount, patientCount,
-                    pendingResultCount, pendingValidationCount, testCount);
+            long patientCount = row != null && row[0] != null ? ((Number) row[0]).longValue() : 0L;
+            long pendingResultCount = row != null && row[1] != null ? ((Number) row[1]).longValue() : 0L;
+            long pendingValidationCount = row != null && row[2] != null ? ((Number) row[2]).longValue() : 0L;
+            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(patientCount,
+                    pendingResultCount, pendingValidationCount);
         } catch (Exception e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in getWorkflowSummary", e);

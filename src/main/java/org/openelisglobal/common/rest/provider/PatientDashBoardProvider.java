@@ -21,6 +21,7 @@ import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.provider.bean.homedashboard.AverageTimeDisplayBean;
 import org.openelisglobal.common.rest.provider.bean.homedashboard.DashBoardMetrics;
 import org.openelisglobal.common.rest.provider.bean.homedashboard.DashBoardTile;
@@ -426,70 +427,24 @@ public class PatientDashBoardProvider {
     @GetMapping(value = "home-dashboard/metrics", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public DashBoardMetrics getDasBoardTiles() {
-
+        // Only the counts the home dashboard displays are computed. The other
+        // DashBoardMetrics fields keep their default of 0: computing them loaded every
+        // test finalized today as a full entity and ran one "report printed?" query
+        // per test, for numbers no screen shows.
         DashBoardMetrics metrics = new DashBoardMetrics();
         java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
-        List<Analysis> finalizedToday = analysisService.getAnalysesCompletedOnByStatusId(today,
-                iStatusService.getStatusID(AnalysisStatus.Finalized));
-        DashBoardTile.TileType.stream().forEach(type -> {
-            List<Integer> statusIdList;
-            Set<Integer> statusIdSet;
-            switch (type) {
-            case ORDERS_IN_PROGRESS:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.NotStarted)));
-                metrics.setOrdersInProgress(analysisService.getCountOfAnalysesForStatusIds(statusIdList));
-                break;
-            case ORDERS_READY_FOR_VALIDATION:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance)));
-                metrics.setOrdersReadyForValidation(analysisService.getCountOfAnalysesForStatusIds(statusIdList));
-                break;
-            case ORDERS_COMPLETED_TODAY:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
-                metrics.setOrdersCompletedToday(
-                        analysisService.getCountOfAnalysisCompletedOnByStatusId(today, statusIdList));
-                break;
-            case ORDERS_PATIALLY_COMPLETED_TODAY:
-                statusIdSet = new HashSet<>();
-                statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
-                metrics.setPatiallyCompletedToday(
-                        analysisService.getCountOfAnalysisStartedOnExcludedByStatusId(today, statusIdSet));
-                break;
 
-            case ORDERS_ENTERED_BY_USER_TODAY:
-                statusIdSet = new HashSet<>();
-                statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                metrics.setOrderEnterdByUserToday(
-                        analysisService.getCountOfAnalysisStartedOnExcludedByStatusId(today, statusIdSet));
-                break;
-            case ORDERS_REJECTED_TODAY:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                metrics.setOrdersRejectedToday(
-                        analysisService.getCountOfAnalysisStartedOnByStatusId(today, statusIdList));
-                break;
-            case UN_PRINTED_RESULTS:
-                metrics.setUnPritendResults(unprintedResults(finalizedToday).size());
-                break;
-            case INCOMING_ORDERS:
-                List<Integer> estausIds = new ArrayList<>();
-                estausIds.add(Integer.parseInt(iStatusService.getStatusID(ExternalOrderStatus.Entered)));
-                estausIds.add(Integer.parseInt(iStatusService.getStatusID(ExternalOrderStatus.NonConforming)));
-                metrics.setIncomigOrders(electronicOrderService.getCountOfElectronicOrdersByStatusList(estausIds));
-                break;
-            case AVERAGE_TURN_AROUND_TIME:
-                metrics.setAverageTurnAroudTime(calculateAverageReceptionToValidationTime(finalizedToday));
-                break;
-            case DELAYED_TURN_AROUND:
-                metrics.setDelayedTurnAround(analysesWithDelayedTurnAroundTime(finalizedToday).size());
-                break;
-            default:
-                break;
-            }
-        });
+        List<Integer> notStarted = new ArrayList<>();
+        notStarted.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.NotStarted)));
+        metrics.setOrdersInProgress(analysisService.getCountOfAnalysesForStatusIds(notStarted));
+
+        List<Integer> techAcceptance = new ArrayList<>();
+        techAcceptance.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance)));
+        metrics.setOrdersReadyForValidation(analysisService.getCountOfAnalysesForStatusIds(techAcceptance));
+
+        List<Integer> finalized = new ArrayList<>();
+        finalized.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
+        metrics.setOrdersCompletedToday(analysisService.getCountOfAnalysisCompletedOnByStatusId(today, finalized));
 
         return metrics;
     }
@@ -840,9 +795,13 @@ public class PatientDashBoardProvider {
         Timestamp from = parseDateToTimestampStart(dateFrom);
         Timestamp to = parseDateToTimestampStart(dateTo);
 
+        // Which samples are listed: Today = all three statuses; Backlog = open work
+        // plus samples finished within the retention window (see dashboardCriteria).
+        BacklogCriteria criteria = dashboardCriteria(allStatusIds, from, to);
+
         // Get the page of distinct sample IDs from the service (2 DB queries total).
-        AnalysisService.PagedSampleIds pagedIds = analysisService.getPagedSampleIdsForStatuses(allStatusIds, page,
-                pageSize, search, from, to);
+        AnalysisService.PagedSampleIds pagedIds = analysisService.getPagedSampleIdsForStatuses(criteria.statusIds, page,
+                pageSize, search, from, to, criteria.recentlyFinalized);
 
         List<String> sampleIds = pagedIds.getSampleIds();
         List<OrderDisplayBean> items = new ArrayList<>();
@@ -1003,9 +962,47 @@ public class PatientDashBoardProvider {
         Timestamp from = parseDateToTimestampStart(dateFrom);
         Timestamp to = parseDateToTimestampStart(dateTo);
 
-        AnalysisService.WorkflowSummary summary = analysisService.getWorkflowSummary(allStatusIds, notStartedId,
-                techAcceptanceId, from, to);
+        // Same sample set as the table (grouped-orders/paged) for the same dates.
+        BacklogCriteria criteria = dashboardCriteria(allStatusIds, from, to);
+
+        AnalysisService.WorkflowSummary summary = analysisService.getWorkflowSummary(criteria.statusIds, notStartedId,
+                techAcceptanceId, from, to, criteria.recentlyFinalized);
         return ResponseEntity.ok(summary);
+    }
+
+    /**
+     * A fully finished sample stays in the dashboard Backlog for this many days
+     * after its tests were released (validated), then drops off the list. Nothing
+     * is deleted or archived: the sample stays searchable everywhere else.
+     */
+    static final int BACKLOG_FINISHED_RETENTION_DAYS = 7;
+
+    /**
+     * Today (dateFrom given) and unbounded requests keep every status in
+     * {@code allStatusIds}. Backlog (only dateTo given) lists samples that still
+     * have open work (not started / awaiting validation) or had a test released
+     * within {@link #BACKLOG_FINISHED_RETENTION_DAYS} days before {@code dateTo}.
+     */
+    private BacklogCriteria dashboardCriteria(List<String> allStatusIds, Timestamp from, Timestamp to) {
+        if (from != null || to == null) {
+            return new BacklogCriteria(allStatusIds, null);
+        }
+        List<String> openWork = new ArrayList<>();
+        openWork.add(iStatusService.getStatusID(AnalysisStatus.NotStarted));
+        openWork.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        Timestamp finishedSince = Timestamp.valueOf(to.toLocalDateTime().minusDays(BACKLOG_FINISHED_RETENTION_DAYS));
+        return new BacklogCriteria(openWork, new AnalysisService.FinalizedSince(
+                iStatusService.getStatusID(AnalysisStatus.Finalized), finishedSince));
+    }
+
+    private static final class BacklogCriteria {
+        private final List<String> statusIds;
+        private final AnalysisService.FinalizedSince recentlyFinalized;
+
+        private BacklogCriteria(List<String> statusIds, AnalysisService.FinalizedSince recentlyFinalized) {
+            this.statusIds = statusIds;
+            this.recentlyFinalized = recentlyFinalized;
+        }
     }
 
     private Timestamp parseDateToTimestampStart(String isoDate) {
@@ -1016,8 +1013,8 @@ public class PatientDashBoardProvider {
             LocalDate date = LocalDate.parse(isoDate.trim());
             return Timestamp.valueOf(date.atTime(LocalTime.MIDNIGHT));
         } catch (DateTimeParseException e) {
-            org.openelisglobal.common.log.LogEvent.logWarn(this.getClass().getSimpleName(), "parseDateToTimestampStart",
-                    "Invalid date param '" + isoDate + "', ignoring");
+            LogEvent.logWarn(this.getClass().getSimpleName(), "parseDateToTimestampStart",
+                    "Invalid date param (expected yyyy-MM-dd), ignoring");
             return null;
         }
     }

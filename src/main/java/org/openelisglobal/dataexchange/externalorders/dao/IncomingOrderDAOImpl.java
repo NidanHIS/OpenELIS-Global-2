@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.util.List;
 import java.util.Optional;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
+import org.openelisglobal.common.util.LikeSearchUtil;
 import org.openelisglobal.dataexchange.externalorders.valueholder.IncomingOrder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,18 +64,26 @@ public class IncomingOrderDAOImpl extends BaseDAOImpl<IncomingOrder, Integer> im
         if (to != null) {
             hql.append(" and e.receivedTimestamp < :to");
         }
-        if (search != null && !search.trim().isEmpty()) {
-            hql.append(" and (lower(e.externalOrderNumber) like :search" + " or exists ("
-                    + "select pi.id from PatientIdentity pi, Patient p, PatientIdentityType pit" + " join p.person per"
-                    + " where pi.identityData = e.patientGuid" + " and pi.identityTypeId = pit.id"
-                    + " and pit.identityType = 'GUID'" + " and pi.patientId = p.id"
-                    + " and (lower(p.nationalId) like :search" + " or lower(per.lastName) like :search"
-                    + " or lower(per.firstName) like :search"
+        if (LikeSearchUtil.normalize(search) != null) {
+            // Uncorrelated "patientGuid in (matching patients' GUIDs)": PostgreSQL resolves
+            // the matching patients once. The former correlated EXISTS inside an OR made
+            // the planner estimate a cost above jit_above_cost, so every search paid
+            // ~200-400 ms of JIT compilation for a query that runs in a few ms.
+            hql.append(" and (lower(e.externalOrderNumber) like :search" + " or e.patientGuid in ("
+                    + "select pi.identityData from PatientIdentity pi, PatientIdentityType pit, Patient p"
+                    + " join p.person per" + " where pi.identityTypeId = pit.id" + " and pit.identityType = 'GUID'"
+                    + " and pi.patientId = p.id" + " and (lower(p.nationalId) like :search"
+                    + " or lower(per.lastName) like :search" + " or lower(per.firstName) like :search"
+                    + " or lower(per.middleName) like :search"
                     + " or lower(concat(coalesce(per.firstName, ''), ' ', coalesce(per.lastName, ''))) like :search"
                     + " or lower(concat(coalesce(per.lastName, ''), ' ', coalesce(per.firstName, ''))) like :search"
-                    + " or exists (" + "select pi2.id from PatientIdentity pi2, PatientIdentityType pit2"
-                    + " where pi2.patientId = p.id" + " and pi2.identityTypeId = pit2.id"
-                    + " and pit2.identityType = 'SUBJECT'" + " and lower(pi2.identityData) like :search)" + ")))");
+                    + " or lower(concat(coalesce(per.firstName, ''), ' ', coalesce(per.middleName, ''), ' ',"
+                    + " coalesce(per.lastName, ''))) like :search"
+                    + " or lower(concat(coalesce(per.lastName, ''), ' ', coalesce(per.firstName, ''), ' ',"
+                    + " coalesce(per.middleName, ''))) like :search"
+                    + " or p.id in (select pi2.patientId from PatientIdentity pi2, PatientIdentityType pit2"
+                    + " where pi2.identityTypeId = pit2.id" + " and pit2.identityType = 'SUBJECT'"
+                    + " and lower(pi2.identityData) like :search)" + ")))");
         }
     }
 
@@ -85,8 +94,9 @@ public class IncomingOrderDAOImpl extends BaseDAOImpl<IncomingOrder, Integer> im
         if (to != null) {
             query.setParameter("to", to);
         }
-        if (search != null && !search.trim().isEmpty()) {
-            query.setParameter("search", "%" + search.trim().toLowerCase() + "%");
+        String pattern = LikeSearchUtil.containsPattern(search);
+        if (pattern != null) {
+            query.setParameter("search", pattern);
         }
     }
 }

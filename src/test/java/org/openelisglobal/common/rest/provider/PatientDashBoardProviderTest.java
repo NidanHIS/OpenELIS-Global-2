@@ -95,7 +95,7 @@ public class PatientDashBoardProviderTest {
         List<String> orderedSampleIds = Arrays.asList("200", "100");
         AnalysisService.PagedSampleIds pagedIds = new AnalysisService.PagedSampleIds(orderedSampleIds, 2L, 1, 10);
         when(analysisService.getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(1), eq(10), eq(null),
-                eq(null), eq(null))).thenReturn(pagedIds);
+                eq(null), eq(null), eq(null))).thenReturn(pagedIds);
 
         Analysis aActive = makeAnalysis("1", "100", "ACC-0001", "4");
         Analysis aFinalized = makeAnalysis("2", "200", "ACC-0002", "6");
@@ -164,56 +164,73 @@ public class PatientDashBoardProviderTest {
         AnalysisService.PagedSampleIds emptyPage = new AnalysisService.PagedSampleIds(Collections.emptyList(), 0L, 1,
                 10);
         when(analysisService.getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(2), eq(10),
-                eq("ram sharma"), eq(expectedFrom), eq(null))).thenReturn(emptyPage);
+                eq("ram sharma"), eq(expectedFrom), eq(null), eq(null))).thenReturn(emptyPage);
 
         ResponseEntity<PatientDashBoardProvider.PagedGroupedOrdersResponse> resp = provider.getGroupedOrdersPaged(2, 10,
                 "ram sharma", "2026-11-23", null);
 
         assertEquals(200, resp.getStatusCode().value());
+        // Today keeps all three statuses and no recently-finalized window
         verify(analysisService).getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13", "6")), eq(2), eq(10),
-                eq("ram sharma"), eq(expectedFrom), eq(null));
+                eq("ram sharma"), eq(expectedFrom), eq(null), eq(null));
+    }
+
+    @Test
+    public void getGroupedOrdersPaged_backlogListsOpenWorkPlusSamplesFinishedWithinSevenDays() {
+        java.sql.Timestamp expectedTo = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
+        java.sql.Timestamp expectedSince = java.sql.Timestamp.valueOf("2026-11-16 00:00:00");
+        AnalysisService.PagedSampleIds emptyPage = new AnalysisService.PagedSampleIds(Collections.emptyList(), 0L, 1,
+                10);
+        when(analysisService.getPagedSampleIdsForStatuses(eq(Arrays.asList("4", "13")), eq(1), eq(10), eq(null),
+                eq(null), eq(expectedTo), org.mockito.ArgumentMatchers.argThat(w -> w != null
+                        && "6".equals(w.getFinalizedStatusId()) && expectedSince.equals(w.getReleasedOnOrAfter()))))
+                .thenReturn(emptyPage);
+
+        ResponseEntity<PatientDashBoardProvider.PagedGroupedOrdersResponse> resp = provider.getGroupedOrdersPaged(1, 10,
+                null, null, "2026-11-23");
+
+        assertEquals(200, resp.getStatusCode().value());
+        assertEquals(0L, resp.getBody().getTotalCount());
     }
 
     @Test
     public void getWorkflowSummary_delegatesWithParsedDateBounds() {
         java.sql.Timestamp expectedTo = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
-        AnalysisService.WorkflowSummary expected = new AnalysisService.WorkflowSummary(25L, 20L, 10L, 5L, 60L);
-        when(analysisService.getWorkflowSummary(eq(Arrays.asList("4", "13", "6")), eq("4"), eq("13"), eq(null),
-                eq(expectedTo))).thenReturn(expected);
+        AnalysisService.WorkflowSummary expected = new AnalysisService.WorkflowSummary(20L, 10L, 5L);
+        java.sql.Timestamp expectedSince = java.sql.Timestamp.valueOf("2026-11-16 00:00:00");
+        // Backlog summary uses the same sample set as the Backlog table
+        when(analysisService.getWorkflowSummary(eq(Arrays.asList("4", "13")), eq("4"), eq("13"), eq(null),
+                eq(expectedTo), org.mockito.ArgumentMatchers.argThat(w -> w != null
+                        && "6".equals(w.getFinalizedStatusId()) && expectedSince.equals(w.getReleasedOnOrAfter()))))
+                .thenReturn(expected);
 
         ResponseEntity<AnalysisService.WorkflowSummary> resp = provider.getWorkflowSummary(null, "2026-11-23");
 
         assertEquals(200, resp.getStatusCode().value());
-        assertEquals(25L, resp.getBody().getOrderCount());
         assertEquals(20L, resp.getBody().getPatientCount());
-        assertEquals(60L, resp.getBody().getTestCount());
+        assertEquals(10L, resp.getBody().getPendingResultCount());
+        assertEquals(5L, resp.getBody().getPendingValidationCount());
     }
 
     @Test
-    public void getDasBoardTiles_nullReleasedDate_doesNotThrowAndFetchesFinalizedOnce() {
-        Analysis missingReleased = makeAnalysis("1", "100", "ACC-1", "6");
-        ReflectionTestUtils.setField(missingReleased, "startedDate", java.sql.Date.valueOf("2026-11-20"));
-        ReflectionTestUtils.setField(missingReleased, "releasedDate", null);
-
-        Analysis validDelayed = makeAnalysis("2", "200", "ACC-2", "6");
-        ReflectionTestUtils.setField(validDelayed, "startedDate", java.sql.Date.valueOf("2026-11-18"));
-        ReflectionTestUtils.setField(validDelayed, "releasedDate", java.sql.Date.valueOf("2026-11-23")); // 120 hours (>
-                                                                                                         // 96)
-
-        when(analysisService.getAnalysesCompletedOnByStatusId(any(java.sql.Date.class), eq("6")))
-                .thenReturn(Arrays.asList(missingReleased, validDelayed));
-        when(analysisService.patientReportHasBeenDone(missingReleased)).thenReturn(false);
-        when(analysisService.patientReportHasBeenDone(validDelayed)).thenReturn(true);
+    public void getDasBoardTiles_computesOnlyDisplayedCountsWithoutLoadingAnalyses() {
+        when(analysisService.getCountOfAnalysesForStatusIds(Arrays.asList(4))).thenReturn(7);
+        when(analysisService.getCountOfAnalysesForStatusIds(Arrays.asList(13))).thenReturn(3);
+        when(analysisService.getCountOfAnalysisCompletedOnByStatusId(any(java.sql.Date.class), eq(Arrays.asList(6))))
+                .thenReturn(11);
 
         org.openelisglobal.common.rest.provider.bean.homedashboard.DashBoardMetrics metrics = provider
                 .getDasBoardTiles();
 
-        assertEquals(120.0, metrics.getAverageTurnAroudTime(), 0.01);
-        assertEquals(Integer.valueOf(1), metrics.getDelayedTurnAround());
-        assertEquals(Integer.valueOf(1), metrics.getUnPritendResults());
-        // Must fetch finalized-today exactly once across unprinted, avg TAT, and
-        // delayed TAT
-        verify(analysisService, org.mockito.Mockito.times(1)).getAnalysesCompletedOnByStatusId(any(java.sql.Date.class),
-                eq("6"));
+        assertEquals(Integer.valueOf(7), metrics.getOrdersInProgress());
+        assertEquals(Integer.valueOf(3), metrics.getOrdersReadyForValidation());
+        assertEquals(Integer.valueOf(11), metrics.getOrdersCompletedToday());
+        // Fields no screen displays are not computed: they stay at their defaults and
+        // no per-test entity loading or per-test "report printed?" lookups happen.
+        assertEquals(Integer.valueOf(0), metrics.getUnPritendResults());
+        assertEquals(Integer.valueOf(0), metrics.getDelayedTurnAround());
+        assertEquals(0.0, metrics.getAverageTurnAroudTime(), 0.0);
+        verify(analysisService, never()).getAnalysesCompletedOnByStatusId(any(java.sql.Date.class), any());
+        verify(analysisService, never()).patientReportHasBeenDone(any());
     }
 }

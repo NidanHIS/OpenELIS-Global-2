@@ -20,6 +20,8 @@ import org.openelisglobal.common.services.PluginAnalyzerService;
 import org.openelisglobal.common.services.RequesterService;
 import org.openelisglobal.common.services.SampleOrderService;
 import org.openelisglobal.common.util.Versioning;
+import org.openelisglobal.configuration.service.ConfigImportLogService;
+import org.openelisglobal.configuration.service.FieldProvenanceService;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
@@ -27,6 +29,8 @@ import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.externalconnections.service.BasicAuthenticationDataService;
 import org.openelisglobal.externalconnections.service.ExternalConnectionService;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.nidanpaywall.NidanPaywallClient;
+import org.openelisglobal.nidanpaywall.NidanPaywallConfigService;
 import org.openelisglobal.notification.service.AnalysisNotificationConfigService;
 import org.openelisglobal.notification.service.TestNotificationConfigService;
 import org.openelisglobal.notification.service.TestNotificationService;
@@ -39,6 +43,7 @@ import org.openelisglobal.referral.fhir.service.FhirReferralService;
 import org.openelisglobal.reports.service.WHONetReportServiceImpl;
 import org.openelisglobal.requester.service.RequesterTypeService;
 import org.openelisglobal.result.controller.AnalyzerResultsController;
+import org.openelisglobal.shipment.fhir.ShipmentFhirImportService;
 import org.openelisglobal.shipment.fhir.ShippingBoxFhirTransform;
 import org.openelisglobal.test.service.fhir.TestFhirTransformService;
 import org.ozeki.sms.service.OzekiMessageOutService;
@@ -250,6 +255,12 @@ public class AppTestConfig implements WebMvcConfigurer {
         return mock(ShippingBoxFhirTransform.class);
     }
 
+    @Bean
+    @Profile("test")
+    public ShipmentFhirImportService shipmentFhirImportService() {
+        return mock(ShipmentFhirImportService.class);
+    }
+
     @Bean()
     @Profile("test")
     public Versioning versioning() {
@@ -366,5 +377,34 @@ public class AppTestConfig implements WebMvcConfigurer {
     @Profile("test")
     public DataExportTaskDAO dataExportTaskDAO() {
         return mock(DataExportTaskDAO.class);
+    }
+
+    // org.openelisglobal.configuration and org.openelisglobal.nidanpaywall are not
+    // component-scanned in tests, but scanned beans autowire these services
+    // (PanelItemServiceImpl, TestModifyServiceImpl, TestActivationServiceImpl,
+    // OclConfigurationHandler, IncomingOrdersRestController), so the test
+    // context cannot start without them.
+    @Bean
+    @Profile("test")
+    public FieldProvenanceService fieldProvenanceService() {
+        return mock(FieldProvenanceService.class);
+    }
+
+    @Bean
+    @Profile("test")
+    public ConfigImportLogService configImportLogService() {
+        return mock(ConfigImportLogService.class);
+    }
+
+    @Bean
+    @Profile("test")
+    public NidanPaywallClient nidanPaywallClient() {
+        return mock(NidanPaywallClient.class);
+    }
+
+    @Bean
+    @Profile("test")
+    public NidanPaywallConfigService nidanPaywallConfigService() {
+        return mock(NidanPaywallConfigService.class);
     }
 }

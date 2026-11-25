@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.provider.query.PatientSearchResults;
+import org.openelisglobal.common.util.LikeSearchUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.sample.dao.SearchResultsDAO;
@@ -93,10 +94,23 @@ public class DBSearchResultsServiceImpl implements SearchResultsService {
             }
         }
 
+        // FR-015: a merged patient is redirected to its primary only when the row was
+        // matched by an identifier (national ID / subject number), exactly as
+        // getSearchResults does. A name match shows the merged patient itself, so a
+        // name search never returns a differently-named patient without explanation.
+        String normalizedQuery = LikeSearchUtil.normalize(trimmed);
         java.util.Map<String, String> mergedInto = searchResultsDAO.getMergedIntoPatientIds(returnedIds);
+        java.util.Map<String, String> redirects = new java.util.HashMap<>();
+        if (mergedInto != null) {
+            for (PatientSearchResults r : page) {
+                if (r != null && mergedInto.containsKey(r.getPatientID()) && matchedByIdentifier(r, normalizedQuery)) {
+                    redirects.put(r.getPatientID(), mergedInto.get(r.getPatientID()));
+                }
+            }
+        }
         java.util.Map<String, PatientSearchResults> primaries = java.util.Collections.emptyMap();
-        if (mergedInto != null && !mergedInto.isEmpty()) {
-            List<String> primaryIds = new ArrayList<>(new java.util.LinkedHashSet<>(mergedInto.values()));
+        if (!redirects.isEmpty()) {
+            List<String> primaryIds = new ArrayList<>(new java.util.LinkedHashSet<>(redirects.values()));
             primaries = searchResultsDAO.getSearchResultsByPatientIds(primaryIds);
         }
 
@@ -107,7 +121,7 @@ public class DBSearchResultsServiceImpl implements SearchResultsService {
                 continue;
             }
             String pid = r.getPatientID();
-            String primaryId = mergedInto != null ? mergedInto.get(pid) : null;
+            String primaryId = redirects.get(pid);
             if (primaryId != null) {
                 if (seenIds.add(primaryId)) {
                     PatientSearchResults primary = primaries.get(primaryId);
@@ -121,6 +135,24 @@ public class DBSearchResultsServiceImpl implements SearchResultsService {
         }
 
         return new QuickSearchResult(processed, hasMore);
+    }
+
+    /**
+     * True when the quick-search term is contained in the row's national ID or
+     * subject number: the same case-insensitive "contains" test the quick-search
+     * SQL applies to those columns.
+     */
+    private boolean matchedByIdentifier(PatientSearchResults row, String normalizedQuery) {
+        if (normalizedQuery == null) {
+            return false;
+        }
+        return containsNormalized(row.getNationalId(), normalizedQuery)
+                || containsNormalized(row.getSubjectNumber(), normalizedQuery);
+    }
+
+    private boolean containsNormalized(String value, String normalizedQuery) {
+        String normalizedValue = LikeSearchUtil.normalize(value);
+        return normalizedValue != null && normalizedValue.contains(normalizedQuery);
     }
 
     /**

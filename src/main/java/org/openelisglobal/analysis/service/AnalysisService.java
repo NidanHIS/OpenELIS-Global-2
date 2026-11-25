@@ -261,6 +261,14 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
     PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize, String search,
             Timestamp dateFrom, Timestamp dateTo);
 
+    /**
+     * As above, but a sample also qualifies when one of its analyses is in
+     * {@code recentlyFinalized}'s status and was released on/after its date. A null
+     * window behaves exactly like the overload without it.
+     */
+    PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize, String search,
+            Timestamp dateFrom, Timestamp dateTo, FinalizedSince recentlyFinalized);
+
     List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds);
 
     java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds);
@@ -268,24 +276,45 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
     WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId,
             Timestamp dateFrom, Timestamp dateTo);
 
+    /** As above, with the same optional recently-finalized window. */
+    WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId,
+            Timestamp dateFrom, Timestamp dateTo, FinalizedSince recentlyFinalized);
+
+    /**
+     * "Also include analyses in this (finalized) status released on or after this
+     * moment." Used by the home dashboard Backlog so a fully finished sample stays
+     * visible for a short retention window instead of forever.
+     */
+    final class FinalizedSince {
+        private final String finalizedStatusId;
+        private final Timestamp releasedOnOrAfter;
+
+        public FinalizedSince(String finalizedStatusId, Timestamp releasedOnOrAfter) {
+            this.finalizedStatusId = finalizedStatusId;
+            this.releasedOnOrAfter = releasedOnOrAfter;
+        }
+
+        public String getFinalizedStatusId() {
+            return finalizedStatusId;
+        }
+
+        public Timestamp getReleasedOnOrAfter() {
+            return releasedOnOrAfter;
+        }
+    }
+
+    /**
+     * Home dashboard summary pills: only the counts the dashboard displays.
+     */
     final class WorkflowSummary {
-        private final long orderCount;
         private final long patientCount;
         private final long pendingResultCount;
         private final long pendingValidationCount;
-        private final long testCount;
 
-        public WorkflowSummary(long orderCount, long patientCount, long pendingResultCount, long pendingValidationCount,
-                long testCount) {
-            this.orderCount = orderCount;
+        public WorkflowSummary(long patientCount, long pendingResultCount, long pendingValidationCount) {
             this.patientCount = patientCount;
             this.pendingResultCount = pendingResultCount;
             this.pendingValidationCount = pendingValidationCount;
-            this.testCount = testCount;
-        }
-
-        public long getOrderCount() {
-            return orderCount;
         }
 
         public long getPatientCount() {
@@ -298,10 +327,6 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
 
         public long getPendingValidationCount() {
             return pendingValidationCount;
-        }
-
-        public long getTestCount() {
-            return testCount;
         }
     }
 

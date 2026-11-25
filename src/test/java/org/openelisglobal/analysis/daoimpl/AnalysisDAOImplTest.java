@@ -149,18 +149,22 @@ public class AnalysisDAOImplTest {
         when(nativeQuery.setParameter(eq("statusIds"), eq(Arrays.asList(4, 13, 6)))).thenReturn(nativeQuery);
         when(nativeQuery.setParameter(eq("notStartedId"), eq(4))).thenReturn(nativeQuery);
         when(nativeQuery.setParameter(eq("techAcceptanceId"), eq(13))).thenReturn(nativeQuery);
-        when(nativeQuery.getSingleResult()).thenReturn(new Object[] { 15L, 12L, 8L, 4L, 30L });
+        when(nativeQuery.getSingleResult()).thenReturn(new Object[] { 12L, 8L, 4L });
 
         java.sql.Timestamp from = java.sql.Timestamp.valueOf("2026-11-23 00:00:00");
         org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary summary = dao
                 .getWorkflowSummary(Arrays.asList("4", "13", "6"), "4", "13", from, null);
 
-        assertEquals(15L, summary.getOrderCount());
         assertEquals(12L, summary.getPatientCount());
         assertEquals(8L, summary.getPendingResultCount());
         assertEquals(4L, summary.getPendingValidationCount());
-        assertEquals(30L, summary.getTestCount());
-        assertTrue(sqlCaptor.getValue().contains("s.received_date >= :dateFrom"));
+        String sql = sqlCaptor.getValue();
+        // Unaliased aggregates get duplicate auto-names ("count", "coalesce"), which
+        // Hibernate rejects at runtime - every column must carry its own alias.
+        assertTrue(sql.contains("AS patient_count"));
+        assertTrue(sql.contains("AS pending_result_count"));
+        assertTrue(sql.contains("AS pending_validation_count"));
+        assertTrue(sql.contains("s.received_date >= :dateFrom"));
         verify(nativeQuery).setParameter("dateFrom", from);
     }
 }
