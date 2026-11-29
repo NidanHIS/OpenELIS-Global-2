@@ -10,15 +10,15 @@ import * as Utils from "../utils/Utils.js";
 jest.mock("../utils/Utils.js", () => ({
   getFromOpenElisServer: jest.fn(),
   getFromOpenElisServerV2: jest.fn(),
-  convertAlphaNumLabNumForDisplay: (v: string) => v,
+  convertAlphaNumLabNumForDisplay: (v) => v,
   hasRole: () => true,
   Roles: { GLOBAL_ADMIN: "Global Administrator" },
 }));
 
-const mockGet = Utils.getFromOpenElisServer as jest.Mock;
-const mockGetV2 = Utils.getFromOpenElisServerV2 as jest.Mock;
+const mockGet = Utils.getFromOpenElisServer;
+const mockGetV2 = Utils.getFromOpenElisServerV2;
 
-const renderDashboard = (initialTile: any = null) =>
+const renderDashboard = (initialTile = null) =>
   render(
     <IntlProvider locale="en" messages={enMessages}>
       <UserSessionDetailsContext.Provider
@@ -43,7 +43,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     localStorage.clear();
     jest.clearAllMocks();
 
-    mockGet.mockImplementation((url: string, cb: (res: any) => void) => {
+    mockGet.mockImplementation((url, cb) => {
       if (url === "/rest/home-dashboard/metrics") {
         cb({
           ordersInProgress: 5,
@@ -58,7 +58,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
       }
     });
 
-    mockGetV2.mockImplementation((url: string) => {
+    mockGetV2.mockImplementation((url) => {
       if (url.includes("/rest/home-dashboard/workflow-summary")) {
         return Promise.resolve({
           patientCount: 30,
@@ -132,12 +132,12 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     );
     expect(rightGroup).toBeTruthy();
     const backlogBtn = Array.from(
-      rightGroup!.querySelectorAll("button.dashboard-table-toggle-btn"),
+      rightGroup.querySelectorAll("button.dashboard-table-toggle-btn"),
     ).find((b) => /backlog/i.test(b.textContent || ""));
     expect(backlogBtn).toBeTruthy();
 
     await act(async () => {
-      fireEvent.click(backlogBtn!);
+      fireEvent.click(backlogBtn);
       await Promise.resolve();
     });
 
@@ -155,9 +155,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     });
 
     mockGetV2.mockClear();
-    const searchInput = container.querySelector(
-      "#right-panel-search",
-    ) as HTMLInputElement;
+    const searchInput = container.querySelector("#right-panel-search");
     expect(searchInput).toBeTruthy();
 
     act(() => {
@@ -185,7 +183,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     mockGetV2.mockClear();
     const nextBtn = container.querySelector(
       ".split-panel--right .dashboard-pager__nav .cds--pagination-nav__list-item:last-child button",
-    ) as HTMLButtonElement;
+    );
     expect(nextBtn).toBeTruthy();
 
     await act(async () => {
@@ -207,16 +205,14 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
 
     const pager = container.querySelector(
       ".split-panel--right .dashboard-pager",
-    ) as HTMLElement;
+    );
     expect(pager).toBeTruthy();
     // totalCount 25 / pageSize 10 => pages 1..3 as buttons, range text shown
     expect(pager.textContent).toContain("1-10 of 25 items");
     expect(pager.querySelector(".cds--pagination__control")).toBeNull();
 
     mockGetV2.mockClear();
-    const page3 = pager.querySelector(
-      'button[data-page="3"]',
-    ) as HTMLButtonElement;
+    const page3 = pager.querySelector('button[data-page="3"]');
     expect(page3).toBeTruthy();
     await act(async () => {
       fireEvent.click(page3);
@@ -247,7 +243,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     mockGetV2.mockClear();
     const nextBtn = container.querySelector(
       ".split-panel--right .dashboard-pager__nav .cds--pagination-nav__list-item:last-child button",
-    ) as HTMLButtonElement;
+    );
     expect(nextBtn).toBeTruthy();
 
     await act(async () => {
@@ -312,9 +308,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     });
 
     // Click Minimize icon on the single-panel view
-    const minimizeWrapper = container.querySelector(
-      ".tile-icon .icon-wrapper",
-    ) as HTMLElement;
+    const minimizeWrapper = container.querySelector(".tile-icon .icon-wrapper");
     expect(minimizeWrapper).toBeTruthy();
 
     await act(async () => {
@@ -330,7 +324,7 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     expect(inProgressTile).toBeTruthy();
 
     await act(async () => {
-      fireEvent.click(inProgressTile!);
+      fireEvent.click(inProgressTile);
       await Promise.resolve();
     });
 
@@ -344,12 +338,12 @@ describe("HomeDashBoard right-panel server-side paging & Today/Backlog (Phase 2)
     );
     expect(leftGroup).toBeTruthy();
     const leftBacklogBtn = Array.from(
-      leftGroup!.querySelectorAll("button.dashboard-table-toggle-btn"),
+      leftGroup.querySelectorAll("button.dashboard-table-toggle-btn"),
     ).find((b) => /backlog/i.test(b.textContent || ""));
     expect(leftBacklogBtn).toBeTruthy();
 
     await act(async () => {
-      fireEvent.click(leftBacklogBtn!);
+      fireEvent.click(leftBacklogBtn);
       await Promise.resolve();
     });
 
