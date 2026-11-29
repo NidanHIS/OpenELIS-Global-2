@@ -258,6 +258,78 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
      */
     PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize, String search);
 
+    PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize, String search,
+            Timestamp dateFrom, Timestamp dateTo);
+
+    /**
+     * As above, but a sample also qualifies when one of its analyses is in
+     * {@code recentlyFinalized}'s status and was released on/after its date. A null
+     * window behaves exactly like the overload without it.
+     */
+    PagedSampleIds getPagedSampleIdsForStatuses(List<String> statusIds, int page, int pageSize, String search,
+            Timestamp dateFrom, Timestamp dateTo, FinalizedSince recentlyFinalized);
+
+    List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds);
+
+    java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds);
+
+    WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId,
+            Timestamp dateFrom, Timestamp dateTo);
+
+    /** As above, with the same optional recently-finalized window. */
+    WorkflowSummary getWorkflowSummary(List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId,
+            Timestamp dateFrom, Timestamp dateTo, FinalizedSince recentlyFinalized);
+
+    /**
+     * "Also include analyses in this (finalized) status released on or after this
+     * moment." Used by the home dashboard Backlog so a fully finished sample stays
+     * visible for a short retention window instead of forever.
+     */
+    final class FinalizedSince {
+        private final String finalizedStatusId;
+        private final Timestamp releasedOnOrAfter;
+
+        public FinalizedSince(String finalizedStatusId, Timestamp releasedOnOrAfter) {
+            this.finalizedStatusId = finalizedStatusId;
+            this.releasedOnOrAfter = releasedOnOrAfter;
+        }
+
+        public String getFinalizedStatusId() {
+            return finalizedStatusId;
+        }
+
+        public Timestamp getReleasedOnOrAfter() {
+            return releasedOnOrAfter;
+        }
+    }
+
+    /**
+     * Home dashboard summary pills: only the counts the dashboard displays.
+     */
+    final class WorkflowSummary {
+        private final long patientCount;
+        private final long pendingResultCount;
+        private final long pendingValidationCount;
+
+        public WorkflowSummary(long patientCount, long pendingResultCount, long pendingValidationCount) {
+            this.patientCount = patientCount;
+            this.pendingResultCount = pendingResultCount;
+            this.pendingValidationCount = pendingValidationCount;
+        }
+
+        public long getPatientCount() {
+            return patientCount;
+        }
+
+        public long getPendingResultCount() {
+            return pendingResultCount;
+        }
+
+        public long getPendingValidationCount() {
+            return pendingValidationCount;
+        }
+    }
+
     /**
      * Immutable result wrapper returned by {@link #getPagedSampleIdsForStatuses}.
      *

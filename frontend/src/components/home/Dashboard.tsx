@@ -28,6 +28,7 @@ import {
 } from "@carbon/react";
 import "./Dashboard.css";
 import { Minimize, Maximize, ArrowLeft, ArrowRight } from "@carbon/react/icons";
+import DashboardPager from "./DashboardPager";
 import { Copy, CheckmarkFilled, Printer } from "@carbon/icons-react";
 import {
   useState,
@@ -55,7 +56,9 @@ import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { NotificationContext } from "../layout/Layout";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 
-interface DashBoardProps {}
+interface DashBoardProps {
+  initialTile?: Tile | null;
+}
 
 interface Tile {
   title: string | JSX.Element;
@@ -93,7 +96,7 @@ interface Notification {
 
 type PanelView = "ACTIVE" | "BACKLOG";
 
-const HomeDashBoard: React.FC<DashBoardProps> = () => {
+const HomeDashBoard: React.FC<DashBoardProps> = ({ initialTile = null }) => {
   const intl = useIntl();
 
   const [counts, setCounts] = useState({
@@ -122,17 +125,86 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const [selectedTestSection, setSelectedTestSection] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const [rightPage, setRightPage] = useState(1);
-  const [rightPageSize, setRightPageSize] = useState(10);
-  const [leftPage, setLeftPage] = useState(1);
-  const [leftPageSize, setLeftPageSize] = useState(10);
+  const [rightQuery, setRightQuery] = useState<{
+    view: PanelView;
+    page: number;
+    pageSize: number;
+    search: string;
+  }>(() => {
+    let initialView: PanelView = "ACTIVE";
+    try {
+      const stored = localStorage.getItem("dashboard_right_panel");
+      if (stored === "ACTIVE" || stored === "BACKLOG") {
+        initialView = stored;
+      }
+    } catch {
+      initialView = "ACTIVE";
+    }
+    return { view: initialView, page: 1, pageSize: 10, search: "" };
+  });
+  const rightPanelView = rightQuery.view;
+  const rightPage = rightQuery.page;
+  const rightPageSize = rightQuery.pageSize;
+  const debouncedRightSearch = rightQuery.search;
+  const setRightPanelView = useCallback((view: PanelView) => {
+    setRightQuery((prev) =>
+      prev.view === view && prev.page === 1 ? prev : { ...prev, view, page: 1 },
+    );
+  }, []);
+  const setRightPage = useCallback((page: number) => {
+    setRightQuery((prev) => (prev.page === page ? prev : { ...prev, page }));
+  }, []);
+  const setRightPageSize = useCallback((pageSize: number) => {
+    setRightQuery((prev) =>
+      prev.pageSize === pageSize ? prev : { ...prev, pageSize },
+    );
+  }, []);
+  const [leftQuery, setLeftQuery] = useState<{
+    view: PanelView;
+    page: number;
+    pageSize: number;
+    search: string;
+  }>(() => {
+    let initialView: PanelView = "ACTIVE";
+    try {
+      const stored = localStorage.getItem("dashboard_left_panel");
+      if (stored === "ACTIVE" || stored === "BACKLOG") {
+        initialView = stored;
+      }
+    } catch {
+      initialView = "ACTIVE";
+    }
+    return { view: initialView, page: 1, pageSize: 10, search: "" };
+  });
+  const leftPanelView = leftQuery.view;
+  const leftPage = leftQuery.page;
+  const leftPageSize = leftQuery.pageSize;
+  const debouncedLeftSearch = leftQuery.search;
+  const setLeftPanelView = useCallback((view: PanelView) => {
+    setLeftQuery((prev) =>
+      prev.view === view && prev.page === 1 ? prev : { ...prev, view, page: 1 },
+    );
+  }, []);
+  const setLeftPage = useCallback((page: number) => {
+    setLeftQuery((prev) => (prev.page === page ? prev : { ...prev, page }));
+  }, []);
+  const setLeftPageSize = useCallback((pageSize: number) => {
+    setLeftQuery((prev) =>
+      prev.pageSize === pageSize ? prev : { ...prev, pageSize },
+    );
+  }, []);
+  const [workflowSummary, setWorkflowSummary] = useState<{
+    patientCount: number;
+    pendingResultCount: number;
+    pendingValidationCount: number;
+  } | null>(null);
   const [nextPage, setNextPage] = useState(null);
   const [previousPage, setPreviousPage] = useState(null);
   const [pagination, setPagination] = useState(false);
   const [currentApiPage, setCurrentApiPage] = useState(null);
   const [totalApiPages, setTotalApiPages] = useState(null);
 
-  const [selectedTile, setSelectedTile] = useState<Tile>(null);
+  const [selectedTile, setSelectedTile] = useState<Tile>(initialTile);
 
   const [rightSearch, setRightSearch] = useState("");
   const [leftSearch, setLeftSearch] = useState("");
@@ -164,22 +236,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   const rightSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const [rightPanelView, setRightPanelView] = useState<PanelView>(() => {
-    try {
-      const stored = localStorage.getItem("dashboard_right_panel");
-      return (stored as PanelView) || "ACTIVE";
-    } catch {
-      return "ACTIVE";
-    }
-  });
-  const [leftPanelView, setLeftPanelView] = useState<PanelView>(() => {
-    try {
-      const stored = localStorage.getItem("dashboard_left_panel");
-      return (stored as PanelView) || "ACTIVE";
-    } catch {
-      return "ACTIVE";
-    }
-  });
   const [dashboardTab, setDashboardTab] = useState<"LEFT" | "RIGHT">(() => {
     try {
       const stored = localStorage.getItem("dashboard_tab");
@@ -270,17 +326,26 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     }
   }, [counts.ordersInProgress]);
 
+  // Single lifecycle effect managing componentMounted.
   useEffect(() => {
-    getFromOpenElisServer("/rest/home-dashboard/metrics", loadCount);
-    // Initial left-panel load: today's orders, page 1, pageSize 10
-    fetchIncomingOrdersPage(1, leftPageSize, leftPanelView, leftSearch);
+    componentMounted.current = true;
     return () => {
       componentMounted.current = false;
     };
   }, []);
 
   useEffect(() => {
+    getFromOpenElisServer("/rest/home-dashboard/metrics", loadCount);
+  }, []);
+
+  useEffect(() => {
     if (selectedTile == null) return;
+    if (isSplitLayout(selectedTile.type)) {
+      setNextPage(null);
+      setPreviousPage(null);
+      setPagination(false);
+      return;
+    }
     const seq = ++tileLoadSequence.current;
     setNextPage(null);
     setPreviousPage(null);
@@ -290,79 +355,44 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       getFromOpenElisServer(getTileEndpoint(selectedTile), (d) =>
         loadTimeMetrics(d, seq),
       );
-    } else if (isSplitLayout(selectedTile.type)) {
-      loadOngoingOrdersData(seq);
     } else {
       getFromOpenElisServer(getTileEndpoint(selectedTile), (res) =>
         loadData(res, false, seq),
       );
     }
-    return () => {
-      componentMounted.current = false;
-    };
   }, [selectedTile]);
 
   useEffect(() => {
     getFromOpenElisServer("/rest/user-test-sections/ALL", fetchTestSections);
-    return () => {
-      componentMounted.current = false;
-    };
   }, []);
 
+  const prevSelectedTileTypeRef = useRef<MetricType | null>(null);
   useEffect(() => {
-    setRightSearch("");
-    setLeftSearch("");
-    try {
-      setRightPanelView(
-        (localStorage.getItem("dashboard_right_panel") as PanelView) ||
-          "ACTIVE",
-      );
-      setLeftPanelView(
-        (localStorage.getItem("dashboard_left_panel") as PanelView) || "ACTIVE",
-      );
-    } catch {
-      setRightPanelView("ACTIVE");
-      setLeftPanelView("ACTIVE");
+    const currentType = selectedTile?.type ?? null;
+    if (
+      prevSelectedTileTypeRef.current !== null &&
+      prevSelectedTileTypeRef.current !== currentType
+    ) {
+      setRightSearch("");
+      setLeftSearch("");
+      setRightQuery((prev) => ({ ...prev, page: 1, search: "" }));
+      setLeftQuery((prev) => ({ ...prev, page: 1, search: "" }));
+      patientNameCache.current = {};
     }
-    setRightPage(1);
-    setLeftPage(1);
-    patientNameCache.current = {};
+    prevSelectedTileTypeRef.current = currentType;
   }, [selectedTile?.type]);
 
-  useEffect(() => {
-    setRightPage(1);
-  }, [rightSearch, rightPanelView]);
-  useEffect(() => {
-    setLeftPage(1);
-  }, [leftSearch, leftPanelView]);
-
-  // ── REACTIVE LEFT PANEL FETCH ─────────────────────────────────────────────────
-  // Fires whenever page, pageSize, or view changes — immediate re-fetch.
-  useEffect(() => {
-    fetchIncomingOrdersPage(leftPage, leftPageSize, leftPanelView, leftSearch);
-  }, [leftPage, leftPageSize, leftPanelView]);
-
-  // ── REACTIVE RIGHT PANEL FETCH ────────────────────────────────────────────────
-  // Fires whenever rightPage or rightPageSize changes on the ON_GOING_ORDERS tile.
-  // Only active when the selected tile uses the split layout (ON_GOING_ORDERS /
-  // ORDERS_IN_PROGRESS) — other tiles use the old session-based paging path.
-  useEffect(() => {
-    if (selectedTile == null || !isSplitLayout(selectedTile.type)) return;
-    const seq = ++tileLoadSequence.current;
-    setLoading(true);
-    fetchGroupedOrdersPage(rightPage, rightPageSize, seq);
-  }, [rightPage, rightPageSize]);
-
-  // Search is debounced: wait 350ms after the user stops typing before fetching.
-  // This avoids hammering the backend on every keystroke.
+  // Debounce leftSearch by 350ms; update search + reset page to 1 in one state update.
   useEffect(() => {
     if (leftSearchDebounceRef.current) {
       clearTimeout(leftSearchDebounceRef.current);
     }
     leftSearchDebounceRef.current = setTimeout(() => {
-      // Reset to page 1 whenever search term changes, then fetch
-      setLeftPage(1);
-      fetchIncomingOrdersPage(1, leftPageSize, leftPanelView, leftSearch);
+      setLeftQuery((prev) =>
+        prev.search === leftSearch
+          ? prev
+          : { ...prev, search: leftSearch, page: 1 },
+      );
     }, 350);
     return () => {
       if (leftSearchDebounceRef.current) {
@@ -371,24 +401,32 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     };
   }, [leftSearch]);
 
-  // Right panel search is also debounced — same 350ms pattern as left panel.
-  // Only active when a split-layout tile is selected (ON_GOING_ORDERS,
-  // ORDERS_IN_PROGRESS, ORDERS_READY_FOR_VALIDATION).
+  // Single reactive left-panel fetch.
   useEffect(() => {
-    if (!selectedTile || !isSplitLayout(selectedTile.type)) return;
+    const controller = new AbortController();
+    fetchIncomingOrdersPage(
+      leftPage,
+      leftPageSize,
+      leftPanelView,
+      debouncedLeftSearch,
+      controller.signal,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [leftPanelView, leftPage, leftPageSize, debouncedLeftSearch]);
 
+  // Debounce rightSearch by 350ms; update search + reset page to 1 in one state update.
+  useEffect(() => {
     if (rightSearchDebounceRef.current) {
       clearTimeout(rightSearchDebounceRef.current);
     }
     rightSearchDebounceRef.current = setTimeout(() => {
-      // Reset to page 1 whenever search term changes, then fetch
-      setRightPage(1);
-      const seq = ++tileLoadSequence.current;
-      const endpoint =
-        selectedTile.type === "ORDERS_READY_FOR_VALIDATION"
-          ? "/rest/home-dashboard/validation-orders/paged"
-          : "/rest/home-dashboard/grouped-orders/paged";
-      fetchGroupedOrdersPage(1, rightPageSize, seq, endpoint, rightSearch);
+      setRightQuery((prev) =>
+        prev.search === rightSearch
+          ? prev
+          : { ...prev, search: rightSearch, page: 1 },
+      );
     }, 350);
     return () => {
       if (rightSearchDebounceRef.current) {
@@ -396,6 +434,72 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       }
     };
   }, [rightSearch]);
+
+  // Single reactive right-panel fetch for all split-layout tiles.
+  useEffect(() => {
+    if (!selectedTile || !isSplitLayout(selectedTile.type)) return;
+    const controller = new AbortController();
+    const seq = ++tileLoadSequence.current;
+    const endpoint =
+      selectedTile.type === "ORDERS_READY_FOR_VALIDATION"
+        ? "/rest/home-dashboard/validation-orders/paged"
+        : "/rest/home-dashboard/grouped-orders/paged";
+
+    setLoading(true);
+    fetchGroupedOrdersPage(
+      rightPage,
+      rightPageSize,
+      seq,
+      endpoint,
+      debouncedRightSearch,
+      rightPanelView,
+      controller.signal,
+    );
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    selectedTile?.type,
+    rightPanelView,
+    rightPage,
+    rightPageSize,
+    debouncedRightSearch,
+  ]);
+
+  // Fetch full-dataset KPI summary for split-layout tiles on tile open or Today/Backlog change.
+  useEffect(() => {
+    if (!selectedTile || !isSplitLayout(selectedTile.type)) return;
+    const controller = new AbortController();
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const param =
+      rightPanelView === "ACTIVE"
+        ? `dateFrom=${todayIso}`
+        : `dateTo=${todayIso}`;
+
+    getFromOpenElisServerV2(
+      `/rest/home-dashboard/workflow-summary?${param}`,
+      controller.signal,
+    )
+      .then((res: any) => {
+        if (!controller.signal.aborted && componentMounted.current && res) {
+          setWorkflowSummary({
+            patientCount: Number(res.patientCount) || 0,
+            pendingResultCount: Number(res.pendingResultCount) || 0,
+            pendingValidationCount: Number(res.pendingValidationCount) || 0,
+          });
+        }
+      })
+      .catch(() => {
+        // ignore abort/network error
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [selectedTile?.type, rightPanelView]);
 
   const fetchTestSections = (res) => {
     setTestSections(res);
@@ -450,6 +554,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     pageSize: number,
     panelView: PanelView,
     searchTerm: string,
+    signal: AbortSignal | null = null,
   ) => {
     if (!componentMounted.current) return;
 
@@ -472,55 +577,65 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       params.set("dateTo", todayIso);
     }
 
-    if (searchTerm && searchTerm.trim()) {
-      params.set("search", searchTerm.trim());
+    const trimmedSearch = searchTerm ? searchTerm.trim() : "";
+    if (trimmedSearch) {
+      params.set("search", trimmedSearch);
     }
 
     const url = `/rest/incoming-orders/paged?${params.toString()}`;
 
-    getFromOpenElisServerV2(url).then((res: any) => {
-      if (!componentMounted.current || seq !== leftFetchSeq.current) return;
+    getFromOpenElisServerV2(url, signal)
+      .then((res: any) => {
+        if (
+          signal?.aborted ||
+          !componentMounted.current ||
+          seq !== leftFetchSeq.current
+        )
+          return;
 
-      const raw: any[] = Array.isArray(res?.items) ? res.items : [];
-      const list = raw.map((item: any) => {
-        const rawName = String(item.patientName ?? "").trim();
-        const formattedPatientName = rawName.includes(",")
-          ? rawName
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean)
-              .reverse()
-              .join(" ")
-          : rawName;
-        return {
-          ...item,
-          patientName: formattedPatientName,
-          id: item.externalOrderNumber,
-          received: item.receivedTimestamp
-            ? new Date(item.receivedTimestamp).toLocaleString([], {
-                year: "numeric",
-                month: "short",
-                day: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            : "—",
-          tests: item.testCount != null ? String(item.testCount) : "—",
-          source: item.source ?? "—",
-        };
+        const raw: any[] = Array.isArray(res?.items) ? res.items : [];
+        const list = raw.map((item: any) => {
+          const rawName = String(item.patientName ?? "").trim();
+          const formattedPatientName = rawName.includes(",")
+            ? rawName
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .reverse()
+                .join(" ")
+            : rawName;
+          return {
+            ...item,
+            patientName: formattedPatientName,
+            id: item.externalOrderNumber,
+            received: item.receivedTimestamp
+              ? new Date(item.receivedTimestamp).toLocaleString([], {
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : "—",
+            tests: item.testCount != null ? String(item.testCount) : "—",
+            source: item.source ?? "—",
+          };
+        });
+
+        setIncomingOrdersData(list);
+        setLeftTotalCount(res?.totalCount ?? 0);
+        setLeftTotalPages(res?.totalPages ?? 0);
+        // Only update tile count when viewing unfiltered ACTIVE (Today) orders
+        if (panelView === "ACTIVE" && !trimmedSearch) {
+          setCounts((prev) => ({
+            ...prev,
+            samplesToCollect: res?.totalCount ?? 0,
+          }));
+        }
+      })
+      .catch(() => {
+        // ignore abort/network error
       });
-
-      setIncomingOrdersData(list);
-      setLeftTotalCount(res?.totalCount ?? 0);
-      setLeftTotalPages(res?.totalPages ?? 0);
-      // Update the tile count with the server's total for the active view
-      if (panelView === "ACTIVE") {
-        setCounts((prev) => ({
-          ...prev,
-          samplesToCollect: res?.totalCount ?? 0,
-        }));
-      }
-    });
   };
 
   const hasPendingValidationField = (items = []) =>
@@ -722,46 +837,38 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
     seq: number,
     endpoint = "/rest/home-dashboard/grouped-orders/paged",
     search = "",
+    panelView: PanelView = "ACTIVE",
+    signal: AbortSignal | null = null,
   ) => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+
     const params = new URLSearchParams();
     params.set("page", String(page));
     params.set("pageSize", String(pageSize));
+    if (panelView === "ACTIVE") {
+      params.set("dateFrom", todayIso);
+    } else {
+      params.set("dateTo", todayIso);
+    }
     if (search && search.trim()) {
       params.set("search", search.trim());
     }
     const url = `${endpoint}?${params.toString()}`;
 
     try {
-      const res: any = await getFromOpenElisServerV2(url);
-      if (seq !== tileLoadSequence.current) return;
+      const res: any = await getFromOpenElisServerV2(url, signal);
+      if (signal?.aborted || seq !== tileLoadSequence.current) return;
 
       const items = Array.isArray(res?.items) ? res.items : [];
       setRightTotalCount(res?.totalCount ?? 0);
       // Wrap in the displayItems shape that loadData expects
       loadData({ displayItems: items }, true, seq);
     } catch {
-      if (seq === tileLoadSequence.current) {
+      if (!signal?.aborted && seq === tileLoadSequence.current) {
         loadData({ displayItems: [] }, true, seq);
       }
-    }
-  };
-
-  const loadOngoingOrdersData = async (seq: number) => {
-    // Pick the right paged endpoint based on which tile is active.
-    const endpoint =
-      selectedTile?.type === "ORDERS_READY_FOR_VALIDATION"
-        ? "/rest/home-dashboard/validation-orders/paged"
-        : "/rest/home-dashboard/grouped-orders/paged";
-    try {
-      await fetchGroupedOrdersPage(
-        rightPage,
-        rightPageSize,
-        seq,
-        endpoint,
-        rightSearch,
-      );
-    } catch {
-      loadData({ displayItems: [] }, true, seq);
     }
   };
 
@@ -1091,15 +1198,6 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
   }, [backlogTableData, rightSearch]);
 
   // Workflow summary counters
-  const workflowOrderCount = useMemo(
-    () =>
-      new Set(
-        sectionFilteredData
-          .map((i) => String(i.labNumber ?? i.id ?? ""))
-          .filter(Boolean),
-      ).size,
-    [sectionFilteredData],
-  );
   const workflowPatientCount = useMemo(
     () =>
       new Set(
@@ -1125,71 +1223,30 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
       ),
     [sectionFilteredData],
   );
-  const workflowTestCount = useMemo(
-    () =>
-      sectionFilteredData.reduce((t, i) => {
-        const tc = Number(i.testCount);
-        const prc = Number(i.pendingResultCount) || 0;
-        const pvc = Number(i.pendingValidationCount) || 0;
-        // Use testCount if it's a real positive number (covers both active and
-        // completed orders now that the backend sets it correctly).
-        // Fall back to prc+pvc for legacy data that may lack testCount.
-        // No || 1 fallback - a 0 count is valid and should show as 0.
-        return t + (Number.isFinite(tc) && tc > 0 ? tc : prc + pvc);
-      }, 0),
-    [sectionFilteredData],
-  );
-
-  const leftBacklogOrderCount = useMemo(
-    () => backlogTableData.length,
-    [backlogTableData],
-  );
-  const leftBacklogPatientCount = useMemo(
-    () =>
-      new Set(backlogTableData.map((item) => item.patientId).filter(Boolean))
-        .size,
-    [backlogTableData],
-  );
-  const leftBacklogSummaryCards = [
-    { label: "Backlog Orders", value: leftBacklogOrderCount, color: "#5f7fa3" },
-    {
-      label: "Patients in Backlog",
-      value: leftBacklogPatientCount,
-      color: "#6c8b74",
-    },
-    {
-      label: "Total Backlog Items",
-      value: leftBacklogOrderCount,
-      color: "#7f7b96",
-    },
-  ];
+  const isSplitView = isSplitLayout(selectedTile?.type);
 
   const summaryCards = [
     {
       label: intl.formatMessage({ id: "dashboard.in.progress.subtitle.label" }),
-      value: workflowPendingResultCount,
+      value: isSplitView
+        ? (workflowSummary?.pendingResultCount ?? 0)
+        : workflowPendingResultCount,
       color: "#5f7fa3",
     },
     {
       label: intl.formatMessage({
         id: "dashboard.workflow.awaitingValidation",
       }),
-      value: workflowPendingValidationCount,
+      value: isSplitView
+        ? (workflowSummary?.pendingValidationCount ?? 0)
+        : workflowPendingValidationCount,
       color: "#5b8a8b",
     },
     {
-      label: intl.formatMessage({ id: "dashboard.table.total" }),
-      value: workflowTestCount,
-      color: "#6d88a8",
-    },
-    {
-      label: intl.formatMessage({ id: "dashboard.workflow.totalOrders" }),
-      value: workflowOrderCount,
-      color: "#7f7b96",
-    },
-    {
       label: intl.formatMessage({ id: "dashboard.workflow.totalPatients" }),
-      value: workflowPatientCount,
+      value: isSplitView
+        ? (workflowSummary?.patientCount ?? 0)
+        : workflowPatientCount,
       color: "#6c8b74",
     },
     {
@@ -1578,6 +1635,11 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
             <ClickableTile
               key={index}
               className="dashboard-tile"
+              title={
+                usesInProgressView(tile.type)
+                  ? intl.formatMessage({ id: "dashboard.in.progress.tooltip" })
+                  : undefined
+              }
               onClick={() => handleMaximizeClick(tile)}
             >
               <h3 className="tile-title">{tile.title}</h3>
@@ -1718,8 +1780,12 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                         labelText=""
                         placeholder={
                           leftPanelView === "ACTIVE"
-                            ? "Search by patient name or source..."
-                            : "Search backlog..."
+                            ? intl.formatMessage({
+                                id: "dashboard.incoming.search.placeholder",
+                              })
+                            : intl.formatMessage({
+                                id: "dashboard.incoming.search.backlogPlaceholder",
+                              })
                         }
                         value={leftSearch}
                         onChange={(e) => setLeftSearch(e.target.value)}
@@ -1848,51 +1914,19 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
-                            onChange={({ page: p, pageSize: ps }) => {
-                              setLeftPage(p);
-                              setLeftPageSize(ps);
-                            }}
+                          <DashboardPager
+                            id="dashboard-left-1"
                             page={leftPage}
                             pageSize={leftPageSize}
                             pageSizes={[10, 20, 50, 100]}
                             totalItems={leftTotalCount}
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
-                            }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
+                            onChange={({ page: p, pageSize: ps }) => {
+                              setLeftQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
+                            }}
                           />
                         </>
                       ) : (
@@ -2019,51 +2053,19 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
-                            onChange={({ page: p, pageSize: ps }) => {
-                              setLeftPage(p);
-                              setLeftPageSize(ps);
-                            }}
+                          <DashboardPager
+                            id="dashboard-left-2"
                             page={leftPage}
                             pageSize={leftPageSize}
                             pageSizes={[10, 20, 50, 100]}
                             totalItems={leftTotalCount}
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
-                            }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
+                            onChange={({ page: p, pageSize: ps }) => {
+                              setLeftQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
+                            }}
                           />
                         </>
                       )}
@@ -2178,7 +2180,7 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                           <DataTable
                             rows={
                               isSplitLayout(selectedTile?.type)
-                                ? filteredRightData
+                                ? data
                                 : filteredRightData.slice(
                                     (rightPage - 1) * rightPageSize,
                                     rightPage * rightPageSize,
@@ -2257,11 +2259,8 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
-                            onChange={({ page: p, pageSize: ps }) => {
-                              setRightPage(p);
-                              setRightPageSize(ps);
-                            }}
+                          <DashboardPager
+                            id="dashboard-right-3"
                             page={rightPage}
                             pageSize={rightPageSize}
                             pageSizes={[10, 20, 50, 100]}
@@ -2270,51 +2269,26 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                                 ? rightTotalCount
                                 : filteredRightData.length
                             }
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
-                            }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
+                            onChange={({ page: p, pageSize: ps }) => {
+                              setRightQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
+                            }}
                           />
                         </>
                       ) : (
                         <>
                           <DataTable
-                            rows={filteredBacklogData.slice(
-                              (rightPage - 1) * rightPageSize,
-                              rightPage * rightPageSize,
-                            )}
+                            rows={
+                              isSplitLayout(selectedTile?.type)
+                                ? data
+                                : filteredBacklogData.slice(
+                                    (rightPage - 1) * rightPageSize,
+                                    rightPage * rightPageSize,
+                                  )
+                            }
                             headers={groupedOrderHeaders}
                             isSortable
                           >
@@ -2375,51 +2349,23 @@ const HomeDashBoard: React.FC<DashBoardProps> = () => {
                               </TableContainer>
                             )}
                           </DataTable>
-                          <Pagination
-                            onChange={({ page: p, pageSize: ps }) => {
-                              setRightPage(p);
-                              setRightPageSize(ps);
-                            }}
+                          <DashboardPager
+                            id="dashboard-right-4"
                             page={rightPage}
                             pageSize={rightPageSize}
                             pageSizes={[10, 20, 50, 100]}
-                            totalItems={filteredBacklogData.length}
-                            forwardText={intl.formatMessage({
-                              id: "pagination.forward",
-                            })}
-                            backwardText={intl.formatMessage({
-                              id: "pagination.backward",
-                            })}
-                            itemRangeText={(min, max, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.item-range" },
-                                { min, max, total },
-                              )
+                            totalItems={
+                              isSplitLayout(selectedTile?.type)
+                                ? rightTotalCount
+                                : filteredBacklogData.length
                             }
-                            itemsPerPageText={intl.formatMessage({
-                              id: "pagination.items-per-page",
-                            })}
-                            itemText={(min, max) =>
-                              intl.formatMessage(
-                                { id: "pagination.item" },
-                                { min, max },
-                              )
-                            }
-                            pageNumberText={intl.formatMessage({
-                              id: "pagination.page-number",
-                            })}
-                            pageRangeText={(_c, total) =>
-                              intl.formatMessage(
-                                { id: "pagination.page-range" },
-                                { total },
-                              )
-                            }
-                            pageText={(p, unk) =>
-                              intl.formatMessage(
-                                { id: "pagination.page" },
-                                { page: unk ? "" : p },
-                              )
-                            }
+                            onChange={({ page: p, pageSize: ps }) => {
+                              setRightQuery((prev) => ({
+                                ...prev,
+                                page: p,
+                                pageSize: ps,
+                              }));
+                            }}
                           />
                         </>
                       )}

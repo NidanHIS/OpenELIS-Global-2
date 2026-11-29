@@ -2,55 +2,37 @@ import { useState, useEffect } from "react";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import { navigateTo } from "../../utils/Navigation";
 
-export const fetchPatientData = async (query, callback) => {
-  const [firstName, lastName] = query.split(" ");
-  const queryParams = {
-    firstName: firstName || query,
-    lastName: lastName || query,
-    dateOfBirth: query,
-    nationalID: query,
-    subjectNumber: query,
-    phoneNumber: query,
-  };
-
-  const createEndpoint = (param, value) =>
-    `/rest/patient-search?${param}=${value}`;
-
-  const endpoints = Object.entries(queryParams)
-    .map(([param, value]) => value && createEndpoint(param, value))
-    .filter(Boolean);
-
-  if (firstName && lastName) {
-    endpoints.push(
-      createEndpoint("firstName", firstName) + `&lastName=${lastName}`,
-    );
+export const fetchPatientData = async (
+  query,
+  callback,
+  signal = null,
+  limit = 20,
+) => {
+  const trimmed = String(query ?? "").trim();
+  if (trimmed.length < 2) {
+    callback({ items: [], hasMore: false });
+    return;
   }
 
-  const fetchEndpointData = async (endpoint) => {
-    return new Promise((resolve) => {
-      getFromOpenElisServer(endpoint, (response) => {
-        if (response && response.length > 0) {
-          resolve(response);
-        } else {
-          resolve(null);
-        }
-      });
-    });
-  };
+  const endpoint = `/rest/patient-search/quick?q=${encodeURIComponent(trimmed)}&limit=${limit}`;
 
-  try {
-    const results = await Promise.all(endpoints.map(fetchEndpointData));
-    const filteredResults = results.filter((result) => result !== null);
-    const combinedResults = [].concat(...filteredResults);
-    const uniqueResults = combinedResults.filter(
-      (value, index, self) =>
-        index === self.findIndex((t) => t.patientID === value.patientID),
-    );
-
-    callback(uniqueResults);
-  } catch (error) {
-    callback([]);
-  }
+  getFromOpenElisServer(
+    endpoint,
+    (response) => {
+      if (signal?.aborted) {
+        return;
+      }
+      if (response && Array.isArray(response.items)) {
+        callback({
+          items: response.items,
+          hasMore: Boolean(response.hasMore),
+        });
+      } else {
+        callback({ items: [], hasMore: false });
+      }
+    },
+    signal,
+  );
 };
 
 export const openPatientResults = (patientId) => {

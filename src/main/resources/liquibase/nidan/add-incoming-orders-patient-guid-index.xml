@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet author="nidan" id="nidan-incoming-orders-patient-guid-idx-001">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists schemaName="clinlims" tableName="incoming_orders"
+                    indexName="idx_incoming_orders_patient_guid" />
+            </not>
+        </preConditions>
+
+        <createIndex schemaName="clinlims" tableName="incoming_orders"
+            indexName="idx_incoming_orders_patient_guid">
+            <column name="patient_guid" />
+        </createIndex>
+
+        <rollback>
+            <dropIndex schemaName="clinlims" tableName="incoming_orders"
+                indexName="idx_incoming_orders_patient_guid" />
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

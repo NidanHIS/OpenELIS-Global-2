@@ -36,6 +36,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.LikeSearchUtil;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.valueholder.OrderPriority;
@@ -1877,47 +1878,36 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     @Transactional(readOnly = true)
     public List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit,
             String search) throws LIMSRuntimeException {
+        return getPagedDistinctSampleIdsForStatuses(statusIds, offset, limit, search, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit,
+            String search, Timestamp dateFrom, Timestamp dateTo) throws LIMSRuntimeException {
+        return getPagedDistinctSampleIdsForStatuses(statusIds, offset, limit, search, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit,
+            String search, Timestamp dateFrom, Timestamp dateTo,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException {
         if (statusIds == null || statusIds.isEmpty()) {
             return new java.util.ArrayList<>();
         }
         try {
             List<Integer> intIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
-
             boolean hasSearch = search != null && !search.trim().isEmpty();
 
-            // Native SQL: GROUP BY instead of DISTINCT so PostgreSQL allows ORDER BY
-            // on accession_number. DISTINCT + ORDER BY on a different column is rejected
-            // by PostgreSQL. GROUP BY samp_id + accession_number is safe because each
-            // sample has exactly one accession_number (1-to-1), so grouping by both
-            // is equivalent to grouping by samp_id alone.
-            //
-            // LEFT JOINs to sample_human / patient / person are used (not INNER JOIN)
-            // so that samples without a linked patient (e.g. QC samples) are still
-            // visible when no search term is provided.
-            StringBuilder sql = new StringBuilder("SELECT si.samp_id" + " FROM analysis a"
-                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " JOIN sample s       ON s.id  = si.samp_id"
-                    + " LEFT JOIN sample_human sh ON sh.samp_id    = si.samp_id"
-                    + " LEFT JOIN patient      p  ON p.id          = sh.patient_id"
-                    + " LEFT JOIN person       per ON per.id       = p.person_id"
-                    + " WHERE a.status_id IN (:statusIds)");
-
-            if (hasSearch) {
-                sql.append(" AND (" + "s.accession_number ILIKE :search" + " OR p.national_id   ILIKE :search"
-                        + " OR per.last_name   ILIKE :search" + " OR per.first_name  ILIKE :search"
-                        + " OR EXISTS (SELECT 1 FROM patient_identity pi2"
-                        + " JOIN patient_identity_type pit2 ON pi2.identity_type_id = pit2.id"
-                        + " WHERE pi2.patient_id = p.id AND pit2.identity_type = 'SUBJECT'"
-                        + " AND pi2.identity_data ILIKE :search)" + ")");
-            }
-
+            StringBuilder sql = new StringBuilder("SELECT si.samp_id");
+            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo, recentlyFinalized);
             sql.append(" GROUP BY si.samp_id, s.accession_number" + " ORDER BY s.accession_number DESC");
 
-            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString())
-                    .setParameter("statusIds", intIds).setFirstResult(offset).setMaxResults(limit);
-
-            if (hasSearch) {
-                query.setParameter("search", "%" + search.trim().toLowerCase() + "%");
-            }
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString()).setFirstResult(offset)
+                    .setMaxResults(limit);
+            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo, recentlyFinalized);
 
             @SuppressWarnings("unchecked")
             List<Object> raw = query.getResultList();
@@ -1947,44 +1937,227 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
     @Override
     @Transactional(readOnly = true)
     public long countDistinctSamplesForStatuses(List<String> statusIds, String search) throws LIMSRuntimeException {
+        return countDistinctSamplesForStatuses(statusIds, search, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom,
+            Timestamp dateTo) throws LIMSRuntimeException {
+        return countDistinctSamplesForStatuses(statusIds, search, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom,
+            Timestamp dateTo, org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException {
         if (statusIds == null || statusIds.isEmpty()) {
             return 0L;
         }
         try {
             List<Integer> intIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
-
             boolean hasSearch = search != null && !search.trim().isEmpty();
 
-            // Same LEFT JOINs as getPagedDistinctSampleIdsForStatuses so the count
-            // is always consistent with the paged results.
-            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT si.samp_id)" + " FROM analysis a"
-                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " JOIN sample s       ON s.id  = si.samp_id"
-                    + " LEFT JOIN sample_human sh ON sh.samp_id    = si.samp_id"
-                    + " LEFT JOIN patient      p  ON p.id          = sh.patient_id"
-                    + " LEFT JOIN person       per ON per.id       = p.person_id"
-                    + " WHERE a.status_id IN (:statusIds)");
+            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT si.samp_id)");
+            appendDashboardSampleFromAndWhere(sql, hasSearch, dateFrom, dateTo, recentlyFinalized);
 
-            if (hasSearch) {
-                sql.append(" AND (" + "s.accession_number ILIKE :search" + " OR p.national_id   ILIKE :search"
-                        + " OR per.last_name   ILIKE :search" + " OR per.first_name  ILIKE :search"
-                        + " OR EXISTS (SELECT 1 FROM patient_identity pi2"
-                        + " JOIN patient_identity_type pit2 ON pi2.identity_type_id = pit2.id"
-                        + " WHERE pi2.patient_id = p.id AND pit2.identity_type = 'SUBJECT'"
-                        + " AND pi2.identity_data ILIKE :search)" + ")");
-            }
-
-            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString()).setParameter("statusIds",
-                    intIds);
-
-            if (hasSearch) {
-                query.setParameter("search", "%" + search.trim().toLowerCase() + "%");
-            }
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString());
+            bindDashboardSampleParams(query, intIds, search, dateFrom, dateTo, recentlyFinalized);
 
             Object result = query.getSingleResult();
             return result != null ? ((Number) result).longValue() : 0L;
         } catch (Exception e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in countDistinctSamplesForStatuses", e);
+        }
+    }
+
+    private void appendDashboardSampleFromAndWhere(StringBuilder sql, boolean hasSearch, Timestamp dateFrom,
+            Timestamp dateTo, org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
+        sql.append(" FROM analysis a" + " JOIN sample_item si ON si.id = a.sampitem_id"
+                + " JOIN sample s       ON s.id  = si.samp_id"
+                + " LEFT JOIN sample_human sh ON sh.samp_id    = si.samp_id"
+                + " LEFT JOIN patient      p  ON p.id          = sh.patient_id"
+                + " LEFT JOIN person       per ON per.id       = p.person_id");
+        sql.append(dashboardStatusWhere(recentlyFinalized));
+
+        if (dateFrom != null) {
+            sql.append(" AND s.received_date >= :dateFrom");
+        }
+        if (dateTo != null) {
+            sql.append(" AND s.received_date < :dateTo");
+        }
+        if (hasSearch) {
+            sql.append(" AND (" + "s.accession_number ILIKE :search"
+                    + " OR replace(lower(s.accession_number), '-', '') LIKE :accSearch"
+                    + " OR p.national_id   ILIKE :search" + " OR per.last_name   ILIKE :search"
+                    + " OR per.first_name  ILIKE :search" + " OR per.middle_name ILIKE :search"
+                    + " OR lower(coalesce(per.first_name, '') || ' ' || coalesce(per.last_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.last_name, '') || ' ' || coalesce(per.first_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.last_name, '') || ', ' || coalesce(per.first_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.first_name, '') || ' ' || coalesce(per.middle_name, '') || ' '"
+                    + " || coalesce(per.last_name, '')) LIKE :search"
+                    + " OR lower(coalesce(per.last_name, '') || ' ' || coalesce(per.first_name, '') || ' '"
+                    + " || coalesce(per.middle_name, '')) LIKE :search"
+                    + " OR EXISTS (SELECT 1 FROM patient_identity pi2"
+                    + " JOIN patient_identity_type pit2 ON pi2.identity_type_id = pit2.id"
+                    + " WHERE pi2.patient_id = p.id AND pit2.identity_type = 'SUBJECT'"
+                    + " AND pi2.identity_data ILIKE :search)" + ")");
+        }
+    }
+
+    /**
+     * WHERE clause selecting the analyses that put a sample on the dashboard: one
+     * of {@code :statusIds}, or - when a recently-finalized window is given -
+     * finalized and released on/after {@code :finalizedSince}.
+     */
+    private static String dashboardStatusWhere(
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
+        if (recentlyFinalized == null) {
+            return " WHERE a.status_id IN (:statusIds)";
+        }
+        return " WHERE (a.status_id IN (:statusIds)"
+                + " OR (a.status_id = :finalizedId AND a.released_date >= :finalizedSince))";
+    }
+
+    private static void bindRecentlyFinalized(jakarta.persistence.Query query,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
+        if (recentlyFinalized != null) {
+            query.setParameter("finalizedId", Integer.parseInt(recentlyFinalized.getFinalizedStatusId()));
+            query.setParameter("finalizedSince", recentlyFinalized.getReleasedOnOrAfter());
+        }
+    }
+
+    private void bindDashboardSampleParams(jakarta.persistence.Query query, List<Integer> intStatusIds, String search,
+            Timestamp dateFrom, Timestamp dateTo,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized) {
+        query.setParameter("statusIds", intStatusIds);
+        bindRecentlyFinalized(query, recentlyFinalized);
+        if (dateFrom != null) {
+            query.setParameter("dateFrom", dateFrom);
+        }
+        if (dateTo != null) {
+            query.setParameter("dateTo", dateTo);
+        }
+        String term = LikeSearchUtil.normalize(search);
+        if (term != null) {
+            query.setParameter("search", "%" + LikeSearchUtil.escape(term) + "%");
+            query.setParameter("accSearch", "%" + LikeSearchUtil.escape(term.replace("-", "")) + "%");
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds)
+            throws LIMSRuntimeException {
+        if (sampleIds == null || sampleIds.isEmpty() || statusIds == null || statusIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+        try {
+            List<Integer> intSampleIds = sampleIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+            List<Integer> intStatusIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+
+            String hql = "from Analysis a where a.sampleItem.sample.id in (:sampleIds) and a.statusId in (:statusIds)";
+            Query<Analysis> query = entityManager.unwrap(Session.class).createQuery(hql, Analysis.class);
+            query.setParameterList("sampleIds", intSampleIds);
+            query.setParameterList("statusIds", intStatusIds);
+            return query.list();
+        } catch (RuntimeException e) {
+            handleException(e, "getAnalysesForSampleIdsAndStatusIds");
+            return new ArrayList<>();
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds)
+            throws LIMSRuntimeException {
+        java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+        if (sampleIds == null || sampleIds.isEmpty()) {
+            return counts;
+        }
+        try {
+            List<Integer> intSampleIds = sampleIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+            String sql = "SELECT si.samp_id, COUNT(*)" + " FROM analysis a"
+                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " WHERE si.samp_id IN (:sampleIds)"
+                    + " GROUP BY si.samp_id";
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql).setParameter("sampleIds",
+                    intSampleIds);
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = query.getResultList();
+            for (Object[] row : rows) {
+                if (row[0] != null && row[1] != null) {
+                    counts.put(String.valueOf(row[0]), ((Number) row[1]).intValue());
+                }
+            }
+            return counts;
+        } catch (Exception e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in getAnalysisCountBySampleIds", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(
+            List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom,
+            Timestamp dateTo) throws LIMSRuntimeException {
+        return getWorkflowSummary(statusIds, notStartedStatusId, techAcceptanceStatusId, dateFrom, dateTo, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(
+            List<String> statusIds, String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom,
+            Timestamp dateTo, org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException {
+        if (statusIds == null || statusIds.isEmpty()) {
+            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(0L, 0L, 0L);
+        }
+        try {
+            List<Integer> intStatusIds = statusIds.stream().map(Integer::parseInt).collect(Collectors.toList());
+            int notStartedInt = Integer.parseInt(notStartedStatusId);
+            int techAcceptanceInt = Integer.parseInt(techAcceptanceStatusId);
+
+            // Every column needs its own alias: Hibernate rejects native queries whose
+            // auto-generated column names repeat (two unnamed COUNTs are both "count").
+            StringBuilder sql = new StringBuilder("SELECT COUNT(DISTINCT sh.patient_id) AS patient_count,"
+                    + " COALESCE(SUM(CASE WHEN a.status_id = :notStartedId THEN 1 ELSE 0 END), 0)"
+                    + " AS pending_result_count,"
+                    + " COALESCE(SUM(CASE WHEN a.status_id = :techAcceptanceId THEN 1 ELSE 0 END), 0)"
+                    + " AS pending_validation_count" + " FROM analysis a"
+                    + " JOIN sample_item si ON si.id = a.sampitem_id" + " JOIN sample s ON s.id = si.samp_id"
+                    + " LEFT JOIN sample_human sh ON sh.samp_id = si.samp_id");
+            sql.append(dashboardStatusWhere(recentlyFinalized));
+
+            if (dateFrom != null) {
+                sql.append(" AND s.received_date >= :dateFrom");
+            }
+            if (dateTo != null) {
+                sql.append(" AND s.received_date < :dateTo");
+            }
+
+            jakarta.persistence.Query query = entityManager.createNativeQuery(sql.toString())
+                    .setParameter("statusIds", intStatusIds).setParameter("notStartedId", notStartedInt)
+                    .setParameter("techAcceptanceId", techAcceptanceInt);
+            bindRecentlyFinalized(query, recentlyFinalized);
+            if (dateFrom != null) {
+                query.setParameter("dateFrom", dateFrom);
+            }
+            if (dateTo != null) {
+                query.setParameter("dateTo", dateTo);
+            }
+
+            Object[] row = (Object[]) query.getSingleResult();
+            long patientCount = row != null && row[0] != null ? ((Number) row[0]).longValue() : 0L;
+            long pendingResultCount = row != null && row[1] != null ? ((Number) row[1]).longValue() : 0L;
+            long pendingValidationCount = row != null && row[2] != null ? ((Number) row[2]).longValue() : 0L;
+            return new org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary(patientCount,
+                    pendingResultCount, pendingValidationCount);
+        } catch (Exception e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in getWorkflowSummary", e);
         }
     }
 }

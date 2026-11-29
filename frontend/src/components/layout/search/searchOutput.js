@@ -5,14 +5,18 @@ import Avatar from "react-avatar";
 import { openPatientResults } from "./searchService";
 import { ConfigurationContext } from "../Layout";
 
-const SearchOutput = ({ patientData, className = "patientHead" }) => {
+const SearchOutput = ({
+  patientData,
+  hasMore = false,
+  className = "patientHead",
+}) => {
   const { configurationProperties } = useContext(ConfigurationContext);
 
   return (
     <div>
       {patientData.map((patient) => {
         return (
-          <Column lg={16} md={8} sm={4} key={patient.id}>
+          <Column lg={16} md={8} sm={4} key={patient.patientID}>
             <Section>
               <div>
                 <Grid
@@ -62,10 +66,12 @@ const SearchOutput = ({ patientData, className = "patientHead" }) => {
                           <>
                             ♂ <FormattedMessage id="patient.male" />
                           </>
-                        ) : (
+                        ) : patient.gender === "F" ? (
                           <>
                             ♀ <FormattedMessage id="patient.female" />
                           </>
+                        ) : (
+                          <FormattedMessage id="patient.gender.unknown" />
                         )}{" "}
                         {patient.age || patient.dob}
                       </span>
@@ -102,6 +108,22 @@ const SearchOutput = ({ patientData, className = "patientHead" }) => {
           </Column>
         );
       })}
+      {hasMore && (
+        <div
+          className="search-quick-refine-hint"
+          style={{
+            padding: "0.5rem 0.75rem",
+            fontSize: "0.8rem",
+            color: "#525252",
+            textAlign: "center",
+          }}
+        >
+          <FormattedMessage
+            id="search.quick.refineHint"
+            values={{ count: patientData.length }}
+          />
+        </div>
+      )}
     </div>
   );
 };

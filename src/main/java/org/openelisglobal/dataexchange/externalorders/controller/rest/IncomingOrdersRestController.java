@@ -88,8 +88,9 @@ public class IncomingOrdersRestController {
             item.setPatientId(patientInfo.nationalId);
 
             // Payload-derived display-only fields
-            item.setTestCount(calculateTotalTestCount(order.getPayload()));
-            item.setSource(extractSource(order.getPayload()));
+            ExternalOrderRequest parsedPayload = parsePayload(order.getPayload());
+            item.setTestCount(calculateTotalTestCount(parsedPayload));
+            item.setSource(extractSource(parsedPayload));
             item.setVisitType(order.getVisitType());
 
             response.add(item);
@@ -154,8 +155,9 @@ public class IncomingOrdersRestController {
             item.setPatientName(patientInfo.name);
             item.setPatientId(patientInfo.nationalId);
 
-            item.setTestCount(calculateTotalTestCount(order.getPayload()));
-            item.setSource(extractSource(order.getPayload()));
+            ExternalOrderRequest parsedPayload = parsePayload(order.getPayload());
+            item.setTestCount(calculateTotalTestCount(parsedPayload));
+            item.setSource(extractSource(parsedPayload));
             item.setVisitType(order.getVisitType());
 
             items.add(item);
@@ -283,17 +285,32 @@ public class IncomingOrdersRestController {
         }
     }
 
+    private ExternalOrderRequest parsePayload(String payload) {
+        if (payload == null || payload.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(payload, ExternalOrderRequest.class);
+        } catch (Exception e) {
+            logger.debug("Could not parse incoming order payload", e);
+            return null;
+        }
+    }
+
     /**
      * Calculate total test count from payload. Includes direct tests + expanded
      * panel tests - removed tests. Uses deduplication to avoid counting same test
      * multiple times.
      */
     private Integer calculateTotalTestCount(String payload) {
-        if (payload == null || payload.trim().isEmpty()) {
+        return calculateTotalTestCount(parsePayload(payload));
+    }
+
+    private Integer calculateTotalTestCount(ExternalOrderRequest request) {
+        if (request == null) {
             return null;
         }
         try {
-            ExternalOrderRequest request = objectMapper.readValue(payload, ExternalOrderRequest.class);
             if (request.getSamples() == null || request.getSamples().isEmpty()) {
                 return 0;
             }
@@ -355,25 +372,23 @@ public class IncomingOrdersRestController {
      * payload. Prioritizes department name for better granularity.
      */
     private String extractSource(String payload) {
-        if (payload == null || payload.trim().isEmpty()) {
-            return null;
-        }
-        try {
-            ExternalOrderRequest request = objectMapper.readValue(payload, ExternalOrderRequest.class);
-            String departmentName = request.getReferringSiteDepartmentName();
-            if (departmentName != null && !departmentName.trim().isEmpty()) {
-                return departmentName.trim();
-            }
+        return extractSource(parsePayload(payload));
+    }
 
-            String referringSiteName = request.getReferringSiteName();
-            if (referringSiteName != null && !referringSiteName.trim().isEmpty()) {
-                return referringSiteName.trim();
-            }
-            return null;
-        } catch (Exception e) {
-            logger.debug("Could not extract source from payload", e);
+    private String extractSource(ExternalOrderRequest request) {
+        if (request == null) {
             return null;
         }
+        String departmentName = request.getReferringSiteDepartmentName();
+        if (departmentName != null && !departmentName.trim().isEmpty()) {
+            return departmentName.trim();
+        }
+
+        String referringSiteName = request.getReferringSiteName();
+        if (referringSiteName != null && !referringSiteName.trim().isEmpty()) {
+            return referringSiteName.trim();
+        }
+        return null;
     }
 
     /**

@@ -34,4 +34,17 @@ public interface SearchResultsDAO {
     List<PatientSearchResults> getSearchResultsExact(String lastName, String firstName, String STNumber,
             String subjectNumber, String nationalID, String externalID, String patientID, String guid,
             String dateOfBirth, String gender, String phoneNumber) throws LIMSRuntimeException;
+
+    default List<PatientSearchResults> quickSearch(String query, int limitPlusOne) throws LIMSRuntimeException {
+        return java.util.Collections.emptyList();
+    }
+
+    default java.util.Map<String, String> getMergedIntoPatientIds(List<String> patientIds) throws LIMSRuntimeException {
+        return java.util.Collections.emptyMap();
+    }
+
+    default java.util.Map<String, PatientSearchResults> getSearchResultsByPatientIds(List<String> patientIds)
+            throws LIMSRuntimeException {
+        return java.util.Collections.emptyMap();
+    }
 }

@@ -3,8 +3,11 @@ package org.openelisglobal.common.rest.provider;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.InvocationTargetException;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,6 +21,7 @@ import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.provider.bean.homedashboard.AverageTimeDisplayBean;
 import org.openelisglobal.common.rest.provider.bean.homedashboard.DashBoardMetrics;
 import org.openelisglobal.common.rest.provider.bean.homedashboard.DashBoardTile;
@@ -88,13 +92,20 @@ public class PatientDashBoardProvider {
     private double calculateAverageReceptionToValidationTime() {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
+        return calculateAverageReceptionToValidationTime(analyses);
+    }
 
+    private double calculateAverageReceptionToValidationTime(List<Analysis> analyses) {
+        if (analyses == null || analyses.isEmpty()) {
+            return 0.0;
+        }
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getStartedDate() == null || analysis.getReleasedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getStartedDate().toLocalDate();
             LocalDate localEndDate = analysis.getReleasedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             hours.add(hoursDiff);
         });
@@ -114,12 +125,16 @@ public class PatientDashBoardProvider {
         List<Analysis> analyses = analysisService
                 .getAnalysesResultEnteredOnExcludedByStatusId(DateUtil.getNowAsSqlDate(), statusIdSet);
 
+        if (analyses == null || analyses.isEmpty()) {
+            return 0.0;
+        }
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getStartedDate() == null || analysis.getCompletedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getStartedDate().toLocalDate();
             LocalDate localEndDate = analysis.getCompletedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             hours.add(hoursDiff);
         });
@@ -137,12 +152,16 @@ public class PatientDashBoardProvider {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
 
+        if (analyses == null || analyses.isEmpty()) {
+            return 0.0;
+        }
         List<Long> hours = new ArrayList<>();
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getCompletedDate() == null || analysis.getReleasedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getCompletedDate().toLocalDate();
             LocalDate localEndDate = analysis.getReleasedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             hours.add(hoursDiff);
         });
@@ -159,13 +178,20 @@ public class PatientDashBoardProvider {
     private List<Analysis> analysesWithDelayedTurnAroundTime() {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
+        return analysesWithDelayedTurnAroundTime(analyses);
+    }
 
+    private List<Analysis> analysesWithDelayedTurnAroundTime(List<Analysis> analyses) {
         List<Analysis> delayedAnalyses = new ArrayList<>();
+        if (analyses == null || analyses.isEmpty()) {
+            return delayedAnalyses;
+        }
         analyses.forEach(analysis -> {
-            // Convert java.sql.Date to java.time.LocalDate
+            if (analysis == null || analysis.getStartedDate() == null || analysis.getReleasedDate() == null) {
+                return;
+            }
             LocalDate localStartDate = analysis.getStartedDate().toLocalDate();
             LocalDate localEndDate = analysis.getReleasedDate().toLocalDate();
-            // Calculate time difference in hours
             Long hoursDiff = Duration.between(localStartDate.atStartOfDay(), localEndDate.atStartOfDay()).toHours();
             if (hoursDiff > 96) {
                 delayedAnalyses.add(analysis);
@@ -177,13 +203,16 @@ public class PatientDashBoardProvider {
     private List<Analysis> unprintedResults() {
         List<Analysis> analyses = analysisService.getAnalysesCompletedOnByStatusId(DateUtil.getNowAsSqlDate(),
                 iStatusService.getStatusID(AnalysisStatus.Finalized));
+        return unprintedResults(analyses);
+    }
 
+    private List<Analysis> unprintedResults(List<Analysis> analyses) {
         List<Analysis> unprintedAnalyses = new ArrayList<>();
         if (analyses == null) {
             return unprintedAnalyses;
         }
         analyses.forEach(a -> {
-            if (!analysisService.patientReportHasBeenDone(a)) {
+            if (a != null && !analysisService.patientReportHasBeenDone(a)) {
                 unprintedAnalyses.add(a);
             }
         });
@@ -398,71 +427,24 @@ public class PatientDashBoardProvider {
     @GetMapping(value = "home-dashboard/metrics", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public DashBoardMetrics getDasBoardTiles() {
-
+        // Only the counts the home dashboard displays are computed. The other
+        // DashBoardMetrics fields keep their default of 0: computing them loaded every
+        // test finalized today as a full entity and ran one "report printed?" query
+        // per test, for numbers no screen shows.
         DashBoardMetrics metrics = new DashBoardMetrics();
-        java.sql.Timestamp startTimestamp = DateUtil
-                .convertStringDateStringTimeToTimestamp(DateUtil.getCurrentDateAsText(), "00:00:00.0");
-        java.sql.Timestamp endTimestamp = DateUtil
-                .convertStringDateStringTimeToTimestamp(DateUtil.getCurrentDateAsText(), "23:59:59");
-        DashBoardTile.TileType.stream().forEach(type -> {
-            List<Integer> statusIdList;
-            Set<Integer> statusIdSet;
-            switch (type) {
-            case ORDERS_IN_PROGRESS:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.NotStarted)));
-                metrics.setOrdersInProgress(analysisService.getCountOfAnalysesForStatusIds(statusIdList));
-                break;
-            case ORDERS_READY_FOR_VALIDATION:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance)));
-                metrics.setOrdersReadyForValidation(analysisService.getCountOfAnalysesForStatusIds(statusIdList));
-                break;
-            case ORDERS_COMPLETED_TODAY:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
-                metrics.setOrdersCompletedToday(analysisService
-                        .getCountOfAnalysisCompletedOnByStatusId(DateUtil.getNowAsSqlDate(), statusIdList));
-                break;
-            case ORDERS_PATIALLY_COMPLETED_TODAY:
-                statusIdSet = new HashSet<>();
-                statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
-                metrics.setPatiallyCompletedToday(analysisService
-                        .getCountOfAnalysisStartedOnExcludedByStatusId(DateUtil.getNowAsSqlDate(), statusIdSet));
-                break;
+        java.sql.Date today = new java.sql.Date(System.currentTimeMillis());
 
-            case ORDERS_ENTERED_BY_USER_TODAY:
-                statusIdSet = new HashSet<>();
-                statusIdSet.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                metrics.setOrderEnterdByUserToday(analysisService
-                        .getCountOfAnalysisStartedOnExcludedByStatusId(DateUtil.getNowAsSqlDate(), statusIdSet));
-                break;
-            case ORDERS_REJECTED_TODAY:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.SampleRejected)));
-                metrics.setOrdersRejectedToday(analysisService
-                        .getCountOfAnalysisStartedOnByStatusId(DateUtil.getNowAsSqlDate(), statusIdList));
-                break;
-            case UN_PRINTED_RESULTS:
-                metrics.setUnPritendResults(unprintedResults().size());
-                break;
-            case INCOMING_ORDERS:
-                List<Integer> estausIds = new ArrayList<>();
-                estausIds.add(Integer.parseInt(iStatusService.getStatusID(ExternalOrderStatus.Entered)));
-                estausIds.add(Integer.parseInt(iStatusService.getStatusID(ExternalOrderStatus.NonConforming)));
-                metrics.setIncomigOrders(electronicOrderService.getCountOfElectronicOrdersByStatusList(estausIds));
-                break;
-            case AVERAGE_TURN_AROUND_TIME:
-                metrics.setAverageTurnAroudTime(calculateAverageReceptionToValidationTime());
-                break;
-            case DELAYED_TURN_AROUND:
-                metrics.setDelayedTurnAround(analysesWithDelayedTurnAroundTime().size());
-                break;
-            default:
-                break;
-            }
-        });
+        List<Integer> notStarted = new ArrayList<>();
+        notStarted.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.NotStarted)));
+        metrics.setOrdersInProgress(analysisService.getCountOfAnalysesForStatusIds(notStarted));
+
+        List<Integer> techAcceptance = new ArrayList<>();
+        techAcceptance.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance)));
+        metrics.setOrdersReadyForValidation(analysisService.getCountOfAnalysesForStatusIds(techAcceptance));
+
+        List<Integer> finalized = new ArrayList<>();
+        finalized.add(Integer.parseInt(iStatusService.getStatusID(AnalysisStatus.Finalized)));
+        metrics.setOrdersCompletedToday(analysisService.getCountOfAnalysisCompletedOnByStatusId(today, finalized));
 
         return metrics;
     }
@@ -799,7 +781,8 @@ public class PatientDashBoardProvider {
     public ResponseEntity<PagedGroupedOrdersResponse> getGroupedOrdersPaged(
             @RequestParam(required = false, defaultValue = "1") int page,
             @RequestParam(required = false, defaultValue = "10") int pageSize,
-            @RequestParam(required = false) String search) {
+            @RequestParam(required = false) String search, @RequestParam(required = false) String dateFrom,
+            @RequestParam(required = false) String dateTo) {
 
         // Collect all three status IDs that belong in this view:
         // NotStarted (pending result), TechnicalAcceptance (pending validation),
@@ -809,42 +792,40 @@ public class PatientDashBoardProvider {
         allStatusIds.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
         allStatusIds.add(iStatusService.getStatusID(AnalysisStatus.Finalized));
 
+        Timestamp from = parseDateToTimestampStart(dateFrom);
+        Timestamp to = parseDateToTimestampStart(dateTo);
+
+        // Which samples are listed: Today = all three statuses; Backlog = open work
+        // plus samples finished within the retention window (see dashboardCriteria).
+        BacklogCriteria criteria = dashboardCriteria(allStatusIds, from, to);
+
         // Get the page of distinct sample IDs from the service (2 DB queries total).
-        AnalysisService.PagedSampleIds pagedIds = analysisService.getPagedSampleIdsForStatuses(allStatusIds, page,
-                pageSize, search);
+        AnalysisService.PagedSampleIds pagedIds = analysisService.getPagedSampleIdsForStatuses(criteria.statusIds, page,
+                pageSize, search, from, to, criteria.recentlyFinalized);
 
         List<String> sampleIds = pagedIds.getSampleIds();
         List<OrderDisplayBean> items = new ArrayList<>();
 
         if (!sampleIds.isEmpty()) {
-            // Scope the full-status fetches to only the sample IDs on this page.
-            // We fetch all analyses for the relevant statuses and then filter by
-            // the page's sample IDs — this keeps us within proven HQL patterns
-            // and avoids introducing a new batch-by-sample-id query.
-            Set<String> sampleIdSet = new HashSet<>(sampleIds);
+            String notStartedId = iStatusService.getStatusID(AnalysisStatus.NotStarted);
+            String techAcceptanceId = iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance);
+            String finalizedId = iStatusService.getStatusID(AnalysisStatus.Finalized);
 
-            List<String> activeStatusIds = new ArrayList<>();
-            activeStatusIds.add(iStatusService.getStatusID(AnalysisStatus.NotStarted));
-            activeStatusIds.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+            List<Analysis> pageAnalyses = analysisService.getAnalysesForSampleIdsAndStatusIds(sampleIds, allStatusIds);
 
-            List<String> finalizedStatusIds = new ArrayList<>();
-            finalizedStatusIds.add(iStatusService.getStatusID(AnalysisStatus.Finalized));
-
-            List<Analysis> activeAnalyses = analysisService.getAnalysesForStatusIds(activeStatusIds);
-            List<Analysis> finalizedAnalyses = analysisService.getAnalysesForStatusIds(finalizedStatusIds);
-
-            // Filter to only the sample IDs on this page
-            List<Analysis> pageActiveAnalyses = filterAnalysesBySampleIds(activeAnalyses, sampleIdSet);
-            List<Analysis> pageFinalizedAnalyses = filterAnalysesBySampleIds(finalizedAnalyses, sampleIdSet);
-
-            // Split active into pendingResult / pendingValidation
             List<Analysis> pendingResult = new ArrayList<>();
             List<Analysis> pendingValidation = new ArrayList<>();
-            for (Analysis a : pageActiveAnalyses) {
-                if (iStatusService.getStatusID(AnalysisStatus.NotStarted).equals(a.getStatusId())) {
+            List<Analysis> pageFinalizedAnalyses = new ArrayList<>();
+            for (Analysis a : pageAnalyses) {
+                if (a == null) {
+                    continue;
+                }
+                if (notStartedId.equals(a.getStatusId())) {
                     pendingResult.add(a);
-                } else {
+                } else if (techAcceptanceId.equals(a.getStatusId())) {
                     pendingValidation.add(a);
+                } else if (finalizedId.equals(a.getStatusId())) {
+                    pageFinalizedAnalyses.add(a);
                 }
             }
 
@@ -893,33 +874,10 @@ public class PatientDashBoardProvider {
                 items.addAll(finalizedMap.values());
             }
 
-            // Apply true total test count per sample (same logic as getAllGroupedOrders)
-            // Build accessionNumber -> sampleId map from page analyses
-            Map<String, String> accessionToSampleId = new LinkedHashMap<>();
-            List<Analysis> allPageAnalyses = new ArrayList<>();
-            allPageAnalyses.addAll(pageActiveAnalyses);
-            allPageAnalyses.addAll(pageFinalizedAnalyses);
-            for (Analysis a : allPageAnalyses) {
-                if (a == null)
-                    continue;
-                Sample s = a.getSampleItem() != null ? a.getSampleItem().getSample() : null;
-                if (s != null && s.getAccessionNumber() != null && s.getId() != null) {
-                    accessionToSampleId.putIfAbsent(s.getAccessionNumber().trim(), s.getId());
-                }
-            }
-            // One query per unique sample on this page (bounded by pageSize, max 100)
-            Map<String, Integer> accessionToTotalCount = new LinkedHashMap<>();
-            for (Map.Entry<String, String> entry : accessionToSampleId.entrySet()) {
-                List<Analysis> allForSample = analysisService.getAnalysesBySampleId(entry.getValue());
-                accessionToTotalCount.put(entry.getKey(), allForSample != null ? allForSample.size() : 0);
-            }
-            for (OrderDisplayBean bean : items) {
-                String key = bean.getLabNumber() != null ? bean.getLabNumber().trim() : "";
-                Integer total = accessionToTotalCount.get(key);
-                if (total != null) {
-                    bean.setTestCount(total);
-                }
-            }
+            // Apply true total test count per sample in a single grouped query
+            Map<String, String> accessionToSampleId = buildAccessionToSampleIdMap(pageAnalyses);
+            applyTotalTestCounts(items, sampleIds, accessionToSampleId);
+            sortItemsBySampleIdOrder(items, sampleIds, accessionToSampleId);
         }
 
         PagedGroupedOrdersResponse response = new PagedGroupedOrdersResponse(items, pagedIds.getTotalCount(),
@@ -952,53 +910,34 @@ public class PatientDashBoardProvider {
     public ResponseEntity<PagedGroupedOrdersResponse> getValidationOrdersPaged(
             @RequestParam(required = false, defaultValue = "1") int page,
             @RequestParam(required = false, defaultValue = "10") int pageSize,
-            @RequestParam(required = false) String search) {
+            @RequestParam(required = false) String search, @RequestParam(required = false) String dateFrom,
+            @RequestParam(required = false) String dateTo) {
 
         // Only TechnicalAcceptance — same as the legacy VALIDATION-Grouped endpoint.
         List<String> statusIds = new ArrayList<>();
         statusIds.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
 
+        Timestamp from = parseDateToTimestampStart(dateFrom);
+        Timestamp to = parseDateToTimestampStart(dateTo);
+
         // Page of distinct sample IDs (2 DB queries: count + page).
         AnalysisService.PagedSampleIds pagedIds = analysisService.getPagedSampleIdsForStatuses(statusIds, page,
-                pageSize, search);
+                pageSize, search, from, to);
 
         List<String> sampleIds = pagedIds.getSampleIds();
         List<OrderDisplayBean> items = new ArrayList<>();
 
         if (!sampleIds.isEmpty()) {
-            Set<String> sampleIdSet = new HashSet<>(sampleIds);
-
-            // Fetch all TechnicalAcceptance analyses, then scope to this page's samples.
-            List<Analysis> allValidationAnalyses = analysisService.getAnalysesForStatusIds(statusIds);
-            List<Analysis> pageAnalyses = filterAnalysesBySampleIds(allValidationAnalyses, sampleIdSet);
+            List<Analysis> pageAnalyses = analysisService.getAnalysesForSampleIdsAndStatusIds(sampleIds, statusIds);
 
             // All analyses on this page are pending-validation — no pendingResult split
             // needed.
             List<Analysis> pendingResult = new ArrayList<>();
             items = convertAnalysesToGroupedOrderBean(pendingResult, pageAnalyses);
 
-            // Apply true total test count per sample (bounded by pageSize, max 100).
-            Map<String, String> accessionToSampleId = new LinkedHashMap<>();
-            for (Analysis a : pageAnalyses) {
-                if (a == null)
-                    continue;
-                Sample s = a.getSampleItem() != null ? a.getSampleItem().getSample() : null;
-                if (s != null && s.getAccessionNumber() != null && s.getId() != null) {
-                    accessionToSampleId.putIfAbsent(s.getAccessionNumber().trim(), s.getId());
-                }
-            }
-            Map<String, Integer> accessionToTotalCount = new LinkedHashMap<>();
-            for (Map.Entry<String, String> entry : accessionToSampleId.entrySet()) {
-                List<Analysis> allForSample = analysisService.getAnalysesBySampleId(entry.getValue());
-                accessionToTotalCount.put(entry.getKey(), allForSample != null ? allForSample.size() : 0);
-            }
-            for (OrderDisplayBean bean : items) {
-                String key = bean.getLabNumber() != null ? bean.getLabNumber().trim() : "";
-                Integer total = accessionToTotalCount.get(key);
-                if (total != null) {
-                    bean.setTestCount(total);
-                }
-            }
+            Map<String, String> accessionToSampleId = buildAccessionToSampleIdMap(pageAnalyses);
+            applyTotalTestCounts(items, sampleIds, accessionToSampleId);
+            sortItemsBySampleIdOrder(items, sampleIds, accessionToSampleId);
         }
 
         PagedGroupedOrdersResponse response = new PagedGroupedOrdersResponse(items, pagedIds.getTotalCount(),
@@ -1007,25 +946,121 @@ public class PatientDashBoardProvider {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping(value = "home-dashboard/workflow-summary", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<AnalysisService.WorkflowSummary> getWorkflowSummary(
+            @RequestParam(required = false) String dateFrom, @RequestParam(required = false) String dateTo) {
+        String notStartedId = iStatusService.getStatusID(AnalysisStatus.NotStarted);
+        String techAcceptanceId = iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance);
+        String finalizedId = iStatusService.getStatusID(AnalysisStatus.Finalized);
+
+        List<String> allStatusIds = new ArrayList<>();
+        allStatusIds.add(notStartedId);
+        allStatusIds.add(techAcceptanceId);
+        allStatusIds.add(finalizedId);
+
+        Timestamp from = parseDateToTimestampStart(dateFrom);
+        Timestamp to = parseDateToTimestampStart(dateTo);
+
+        // Same sample set as the table (grouped-orders/paged) for the same dates.
+        BacklogCriteria criteria = dashboardCriteria(allStatusIds, from, to);
+
+        AnalysisService.WorkflowSummary summary = analysisService.getWorkflowSummary(criteria.statusIds, notStartedId,
+                techAcceptanceId, from, to, criteria.recentlyFinalized);
+        return ResponseEntity.ok(summary);
+    }
+
     /**
-     * Filters a list of analyses to only those whose sample ID is in the given set.
-     * Used by {@link #getGroupedOrdersPaged} to scope the full-status-fetch down to
-     * the current page's sample IDs.
+     * A fully finished sample stays in the dashboard Backlog for this many days
+     * after its tests were released (validated), then drops off the list. Nothing
+     * is deleted or archived: the sample stays searchable everywhere else.
      */
-    private List<Analysis> filterAnalysesBySampleIds(List<Analysis> analyses, Set<String> sampleIdSet) {
-        if (analyses == null || sampleIdSet == null || sampleIdSet.isEmpty()) {
-            return new ArrayList<>();
+    static final int BACKLOG_FINISHED_RETENTION_DAYS = 7;
+
+    /**
+     * Today (dateFrom given) and unbounded requests keep every status in
+     * {@code allStatusIds}. Backlog (only dateTo given) lists samples that still
+     * have open work (not started / awaiting validation) or had a test released
+     * within {@link #BACKLOG_FINISHED_RETENTION_DAYS} days before {@code dateTo}.
+     */
+    private BacklogCriteria dashboardCriteria(List<String> allStatusIds, Timestamp from, Timestamp to) {
+        if (from != null || to == null) {
+            return new BacklogCriteria(allStatusIds, null);
         }
-        List<Analysis> filtered = new ArrayList<>();
+        List<String> openWork = new ArrayList<>();
+        openWork.add(iStatusService.getStatusID(AnalysisStatus.NotStarted));
+        openWork.add(iStatusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        Timestamp finishedSince = Timestamp.valueOf(to.toLocalDateTime().minusDays(BACKLOG_FINISHED_RETENTION_DAYS));
+        return new BacklogCriteria(openWork, new AnalysisService.FinalizedSince(
+                iStatusService.getStatusID(AnalysisStatus.Finalized), finishedSince));
+    }
+
+    private static final class BacklogCriteria {
+        private final List<String> statusIds;
+        private final AnalysisService.FinalizedSince recentlyFinalized;
+
+        private BacklogCriteria(List<String> statusIds, AnalysisService.FinalizedSince recentlyFinalized) {
+            this.statusIds = statusIds;
+            this.recentlyFinalized = recentlyFinalized;
+        }
+    }
+
+    private Timestamp parseDateToTimestampStart(String isoDate) {
+        if (isoDate == null || isoDate.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            LocalDate date = LocalDate.parse(isoDate.trim());
+            return Timestamp.valueOf(date.atTime(LocalTime.MIDNIGHT));
+        } catch (DateTimeParseException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "parseDateToTimestampStart",
+                    "Invalid date param (expected yyyy-MM-dd), ignoring");
+            return null;
+        }
+    }
+
+    private Map<String, String> buildAccessionToSampleIdMap(List<Analysis> analyses) {
+        Map<String, String> accessionToSampleId = new LinkedHashMap<>();
         for (Analysis a : analyses) {
-            if (a == null)
+            if (a == null) {
                 continue;
+            }
             Sample s = a.getSampleItem() != null ? a.getSampleItem().getSample() : null;
-            if (s != null && s.getId() != null && sampleIdSet.contains(s.getId())) {
-                filtered.add(a);
+            if (s != null && s.getAccessionNumber() != null && s.getId() != null) {
+                accessionToSampleId.putIfAbsent(s.getAccessionNumber().trim(), s.getId());
             }
         }
-        return filtered;
+        return accessionToSampleId;
+    }
+
+    private void applyTotalTestCounts(List<OrderDisplayBean> items, List<String> sampleIds,
+            Map<String, String> accessionToSampleId) {
+        Map<String, Integer> sampleIdToTotalCount = analysisService.getAnalysisCountBySampleIds(sampleIds);
+        for (OrderDisplayBean bean : items) {
+            String key = bean.getLabNumber() != null ? bean.getLabNumber().trim() : "";
+            String sampleId = accessionToSampleId.get(key);
+            Integer total = sampleId != null ? sampleIdToTotalCount.get(sampleId) : null;
+            if (total != null) {
+                bean.setTestCount(total);
+            }
+        }
+    }
+
+    private void sortItemsBySampleIdOrder(List<OrderDisplayBean> items, List<String> orderedSampleIds,
+            Map<String, String> accessionToSampleId) {
+        Map<String, Integer> rankBySampleId = new HashMap<>();
+        for (int i = 0; i < orderedSampleIds.size(); i++) {
+            rankBySampleId.putIfAbsent(orderedSampleIds.get(i), i);
+        }
+        items.sort((a, b) -> {
+            String sampleIdA = a.getLabNumber() != null ? accessionToSampleId.get(a.getLabNumber().trim()) : null;
+            String sampleIdB = b.getLabNumber() != null ? accessionToSampleId.get(b.getLabNumber().trim()) : null;
+            int rankA = sampleIdA != null ? rankBySampleId.getOrDefault(sampleIdA, Integer.MAX_VALUE)
+                    : Integer.MAX_VALUE;
+            int rankB = sampleIdB != null ? rankBySampleId.getOrDefault(sampleIdB, Integer.MAX_VALUE)
+                    : Integer.MAX_VALUE;
+            return Integer.compare(rankA, rankB);
+        });
     }
 
     /** Response envelope for the paginated grouped-orders endpoint. */

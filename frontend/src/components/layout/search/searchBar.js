@@ -1,15 +1,20 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Button, Search, Loading, Tag, Theme } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import SearchOutput from "./searchOutput";
 import { fetchPatientData, useAutocomplete } from "./searchService";
 import "./searchBar.css";
 
-const SearchBar = (props) => {
+const SearchBar = ({ id = "searchItem", autoFocus = false }) => {
   const [searchInput, setSearchInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [patientData, setPatientData] = useState([]);
+  const [hasMore, setHasMore] = useState(false);
   const intl = useIntl();
+  const debounceTimerRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const searchSeqRef = useRef(0);
+
   const {
     textValue,
     onChange: handleAutocompleteChange,
@@ -19,65 +24,113 @@ const SearchBar = (props) => {
     value: searchInput,
     suggestions: [],
     allowFreeText: true,
-    onDelete: (id) => {
+    onDelete: (patientId) => {
       setPatientData((prevData) =>
-        prevData.filter((patient) => patient.patientID !== id),
+        prevData.filter((patient) => patient.patientID !== patientId),
       );
     },
   });
 
-  // Auto-focus the search input as soon as this component mounts.
-  // Carbon's <Search id="searchItem"> passes id directly to the underlying <input>,
-  // so getElementById is precise and requires no ref forwarding (avoids react/display-name ESLint error).
   useEffect(() => {
-    document.getElementById("searchItem")?.focus();
+    if (autoFocus) {
+      document.getElementById(id)?.focus();
+    }
+  }, [autoFocus, id]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+    };
   }, []);
 
+  const cancelInFlight = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  }, []);
+
+  const runSearch = useCallback(
+    (rawQuery) => {
+      cancelInFlight();
+      const trimmed = String(rawQuery ?? "").trim();
+      const seq = ++searchSeqRef.current;
+
+      if (trimmed.length < 2) {
+        setPatientData([]);
+        setHasMore(false);
+        setLoading(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setLoading(true);
+
+      fetchPatientData(
+        trimmed,
+        (result) => {
+          if (controller.signal.aborted || seq !== searchSeqRef.current) {
+            return;
+          }
+          const items = Array.isArray(result?.items)
+            ? result.items.filter((item) => item && item.patientID)
+            : [];
+          setPatientData(items);
+          setHasMore(Boolean(result?.hasMore));
+          setLoading(false);
+        },
+        controller.signal,
+      );
+    },
+    [cancelInFlight],
+  );
+
   const handleClearSearch = () => {
+    cancelInFlight();
+    searchSeqRef.current += 1;
     setSearchInput("");
     setTextValue("");
     setPatientData([]);
+    setHasMore(false);
+    setLoading(false);
   };
 
   const handleSearch = () => {
-    if (searchInput.trim()) {
-      setLoading(true);
-      fetchPatientData(searchInput.trim(), (results) => {
-        const uniqueResults = results.filter(
-          (result, index, self) =>
-            result.patientID &&
-            result.firstName &&
-            result.lastName &&
-            index === self.findIndex((t) => t.patientID === result.patientID),
-        );
-        setPatientData(uniqueResults);
-        setLoading(false);
-      });
-    }
+    runSearch(searchInput);
   };
 
   const handleChange = (e) => {
     const userInput = e?.target?.value || "";
     setSearchInput(userInput);
     handleAutocompleteChange(e);
-    setLoading(true);
 
-    if (userInput.trim()) {
-      fetchPatientData(userInput.trim(), (results) => {
-        const uniqueResults = results.filter(
-          (result, index, self) =>
-            result.patientID &&
-            result.firstName &&
-            result.lastName &&
-            index === self.findIndex((t) => t.patientID === result.patientID),
-        );
-        setPatientData(uniqueResults);
-        setLoading(false);
-      });
-    } else {
-      setPatientData([]);
-      setLoading(false);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
     }
+
+    const trimmed = userInput.trim();
+    if (trimmed.length < 2) {
+      cancelInFlight();
+      searchSeqRef.current += 1;
+      setPatientData([]);
+      setHasMore(false);
+      setLoading(false);
+      return;
+    }
+
+    debounceTimerRef.current = setTimeout(() => {
+      runSearch(userInput);
+    }, 300);
   };
 
   return (
@@ -92,7 +145,7 @@ const SearchBar = (props) => {
             closeButtonLabelText={intl.formatMessage({
               id: "label.button.clear",
             })}
-            id="searchItem"
+            id={id}
             value={textValue}
             onChange={handleChange}
             onKeyDown={handleAutocompleteKeyDown}
@@ -102,7 +155,7 @@ const SearchBar = (props) => {
           />
         </Theme>
         <Button
-          id="patientSearch"
+          id={`${id}-btn`}
           size="sm"
           style={{ width: 50 }}
           onClick={handleSearch}
@@ -134,7 +187,11 @@ const SearchBar = (props) => {
                     {patientData.length}
                   </Tag>
                 </div>
-                <SearchOutput loading={loading} patientData={patientData} />
+                <SearchOutput
+                  loading={loading}
+                  patientData={patientData}
+                  hasMore={hasMore}
+                />
               </>
             )}
           </div>

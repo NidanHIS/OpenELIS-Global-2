@@ -282,6 +282,18 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
     List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit, String search)
             throws LIMSRuntimeException;
 
+    List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit, String search,
+            Timestamp dateFrom, Timestamp dateTo) throws LIMSRuntimeException;
+
+    /**
+     * Same, plus samples with an analysis in {@code recentlyFinalized}'s status
+     * released on/after its date (null window = overload above).
+     */
+    List<String> getPagedDistinctSampleIdsForStatuses(List<String> statusIds, int offset, int limit, String search,
+            Timestamp dateFrom, Timestamp dateTo,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException;
+
     /**
      * Returns the total count of distinct samples that have at least one analysis
      * with one of the given status IDs.
@@ -297,4 +309,25 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
      * @return count of distinct samples
      */
     long countDistinctSamplesForStatuses(List<String> statusIds, String search) throws LIMSRuntimeException;
+
+    long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom, Timestamp dateTo)
+            throws LIMSRuntimeException;
+
+    long countDistinctSamplesForStatuses(List<String> statusIds, String search, Timestamp dateFrom, Timestamp dateTo,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException;
+
+    List<Analysis> getAnalysesForSampleIdsAndStatusIds(List<String> sampleIds, List<String> statusIds)
+            throws LIMSRuntimeException;
+
+    java.util.Map<String, Integer> getAnalysisCountBySampleIds(List<String> sampleIds) throws LIMSRuntimeException;
+
+    org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(List<String> statusIds,
+            String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom, Timestamp dateTo)
+            throws LIMSRuntimeException;
+
+    org.openelisglobal.analysis.service.AnalysisService.WorkflowSummary getWorkflowSummary(List<String> statusIds,
+            String notStartedStatusId, String techAcceptanceStatusId, Timestamp dateFrom, Timestamp dateTo,
+            org.openelisglobal.analysis.service.AnalysisService.FinalizedSince recentlyFinalized)
+            throws LIMSRuntimeException;
 }

@@ -168,6 +168,13 @@ public class PatientSearchRestController extends BaseRestController {
                 externalID, patientID, guid, dateOfBirth, gender, phoneNumber);
     }
 
+    @GetMapping(value = "/patient-search/quick", produces = MediaType.APPLICATION_JSON_VALUE)
+    public @ResponseBody SearchResultsService.QuickSearchResult quickSearch(
+            @RequestParam(required = false, defaultValue = "") String q,
+            @RequestParam(required = false, defaultValue = "20") int limit) {
+        return searchResultsService.quickSearch(q, limit);
+    }
+
     private List<PatientSearchResults> searchPatientInClientRegistry(String lastName, String firstName, String STNumber,
             String subjectNumber, String nationalID, String patientID, String guid, String dateOfBirth, String gender) {
         LogEvent.logWarn("PatientSearchRestController", "searchPatientInClientRegistry()",

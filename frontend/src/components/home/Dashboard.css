@@ -519,12 +519,33 @@
   border-bottom-color: rgba(22, 22, 22, 0.05);
 }
 
-.split-panel-table-wrap .cds--pagination {
+.split-panel-table-wrap .cds--pagination,
+.split-panel-table-wrap .dashboard-pager {
   position: sticky;
   bottom: 0;
   z-index: 1;
   border-top: 1px solid rgba(22, 22, 22, 0.06);
   background: #ffffff;
+}
+
+.dashboard-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.25rem 1rem;
+}
+
+.dashboard-pager__size {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.dashboard-pager__range {
+  font-size: 0.875rem;
+  color: #525252;
 }
 
 .dashboard-department-tabs {
